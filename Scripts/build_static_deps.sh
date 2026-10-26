@@ -13,7 +13,7 @@ case "$ARCH" in
 esac
 PREFIX="${2:-$ROOT/distrib/deps-$ARCH}"
 MIN="${SISTER_MACOS_MIN:-11.0}"
-STAMP_VALUE="deps-3-$ARCH-macos$MIN-openssl3.6.4-libpng1.6.58-libusb1.0.30"
+STAMP_VALUE="deps-3-$ARCH-macos$MIN-openssl3.6.5-libpng1.6.59-libusb1.0.30"
 WORK="$ROOT/distrib/deps-$ARCH-work"
 if [ "$(cat "$PREFIX/.sister-deps-stamp" 2>/dev/null || true)" = "$STAMP_VALUE" ]; then
   echo "$PREFIX"
@@ -27,25 +27,25 @@ fetch() {
   [ -f "$3" ] || curl -fsSL -o "$3" "$1"
   echo "$2  $3" | shasum -a 256 -c - >&2
 }
-fetch https://github.com/openssl/openssl/releases/download/openssl-3.6.4/openssl-3.6.4.tar.gz \
-  9bffaa1ad1e07b354c21bd3324ec02fa15579f45a7d0494b3e74bc449b7333ef openssl-3.6.4.tar.gz
-fetch https://download.sourceforge.net/libpng/libpng-1.6.58.tar.xz \
-  28eb403f51f0f7405249132cecfe82ea5c0ef97f1b32c5a65828814ae0d34775 libpng-1.6.58.tar.xz
+fetch https://github.com/openssl/openssl/releases/download/openssl-3.6.5/openssl-3.6.5.tar.gz \
+  a2157c2830efdec3788939b00c9b0638306d3f0bbb76dc4832ee503bb397df98 openssl-3.6.5.tar.gz
+fetch https://download.sourceforge.net/libpng/libpng-1.6.59.tar.xz \
+  d80dd2a38a37f803cb9b6ac7b14bd6e74ddc3b654780a8380bdf93523fdb4389 libpng-1.6.59.tar.xz
 fetch https://github.com/libusb/libusb/releases/download/v1.0.30/libusb-1.0.30.tar.bz2 \
   fea36f34f9156400209595e300840767ab1a385ede1dc7ee893015aea9c6dbaf libusb-1.0.30.tar.bz2
-rm -rf openssl-3.6.4 libpng-1.6.58 libusb-1.0.30
+rm -rf openssl-3.6.5 libpng-1.6.59 libusb-1.0.30
 export MACOSX_DEPLOYMENT_TARGET="$MIN"
 export CC="clang -arch $ARCH -mmacosx-version-min=$MIN"
 jobs="${SISTER_BUILD_JOBS:-$(sysctl -n hw.ncpu)}"
 echo "Building $ARCH OpenSSL for macOS ${MIN}…" >&2
-tar xzf openssl-3.6.4.tar.gz
-(cd openssl-3.6.4 &&
+tar xzf openssl-3.6.5.tar.gz
+(cd openssl-3.6.5 &&
   ./Configure "$OPENSSL_TARGET" no-shared no-tests no-apps no-docs \
     "-mmacosx-version-min=$MIN" --prefix="$PREFIX" --libdir=lib >/dev/null &&
   make -j"$jobs" >/dev/null && make install_sw >/dev/null)
 echo "Building $ARCH libpng for macOS ${MIN}…" >&2
-tar xJf libpng-1.6.58.tar.xz
-(cd libpng-1.6.58 &&
+tar xJf libpng-1.6.59.tar.xz
+(cd libpng-1.6.59 &&
   ./configure --host="$ARCH-apple-darwin" --prefix="$PREFIX" \
     --disable-shared --enable-static >/dev/null &&
   make -j"$jobs" >/dev/null && make install >/dev/null)
@@ -60,6 +60,6 @@ for archive in libssl.a libcrypto.a libpng16.a libusb-1.0.a; do
   archs="$(lipo -archs "$PREFIX/lib/$archive")"
   [ "$archs" = "$ARCH" ] || { echo "$archive is '$archs', expected $ARCH" >&2; exit 1; }
 done
-rm -rf "$WORK"/openssl-3.6.4 "$WORK"/libpng-1.6.58 "$WORK"/libusb-1.0.30
+rm -rf "$WORK"/openssl-3.6.5 "$WORK"/libpng-1.6.59 "$WORK"/libusb-1.0.30
 echo "$STAMP_VALUE" > "$PREFIX/.sister-deps-stamp"
 echo "$PREFIX"
