@@ -1,0 +1,45 @@
+name: Dependency updates
+
+on:
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compare pinned versions with upstream
+        id: check
+        run: |
+          set +e
+          UPDATES_FILE=updates.tsv Scripts/check_dependency_updates.sh | tee report.md
+          echo "status=${PIPESTATUS[0]}" >> "$GITHUB_OUTPUT"
+      - name: One issue per new upstream version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STATUS: ${{ steps.check.outputs.status }}
+        run: |
+          [ "$STATUS" != 2 ] || { echo 'Upstream lookup failed.' >&2; exit 1; }
+          current=""
+          while IFS=$'\t' read -r name pin latest url; do
+            title="Update $name to $latest"
+            current+="$title"$'\n'
+            # Any state: an issue closed by hand means "skip this version".
+            if [ -z "$(gh issue list --state all --search "\"$title\" in:title" \
+                 --json title --jq "map(select(.title == \"$title\"))[0].title // empty")" ]; then
+              gh issue create --title "$title" --body "$(printf '%s is pinned at %s; upstream released [%s](%s).\n\nBumping it also means updating the SHA-256 and the `STAMP_VALUE` in `Scripts/build_static_deps.sh` (PAPPL: `PAPPL_VERSION` and `PAPPL_SHA256` in `CMakeLists.txt`).' "$name" "$pin" "$latest" "$url")"
+            fi
+          done < updates.tsv
+          # Close "Update X to Y" issues that are no longer the newest version.
+          gh issue list --state open --search 'Update in:title' --json number,title \
+            --jq '.[] | select(.title | test("^Update .+ to .+$")) | "\(.number)\t\(.title)"' |
+          while IFS=$'\t' read -r number title; do
+            grep -qxF "$title" <<< "$current" ||
+              gh issue close "$number" --comment 'Superseded or already applied; closing automatically.'
+          done
