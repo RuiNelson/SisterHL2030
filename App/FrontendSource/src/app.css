@@ -1,0 +1,196 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+
+/* The app's own layout on top of the Escritório SOHO design system (soho/): a frameless 900 × 540 window. The
+   design's Window asks for 960px and a 64px content margin; at this size the content keeps space-5 instead, the next
+   step down, so the tallest section, Print style, fits without scrolling. */
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--paper);
+  overflow: hidden;
+  cursor: default;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* The native window is the frame: it gives the corners and the shadow, so the page's window doesn't. */
+.app {
+  height: 100vh;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* The three lights of the title bar, drawn as the design system draws them, but as buttons. */
+.lights {
+  display: flex;
+  gap: var(--space-2);
+  margin-right: var(--space-5);
+}
+.lights > * {
+  box-sizing: border-box;
+  width: 12px;
+  height: 12px;
+  padding: 0;
+  border: 1.5px solid var(--ink-300);
+  border-radius: 6px;
+  background: transparent;
+}
+.lights > button {
+  cursor: pointer;
+}
+.lights > button:hover {
+  border-color: var(--ink-700);
+  background: var(--ink-300);
+}
+
+/* Sidebar entries are buttons rather than links, so they keep their clicks inside the drag region. */
+.soho-sidebar__item {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  text-shadow: inherit;
+}
+
+.soho-content {
+  position: relative;
+  padding: var(--space-5);
+}
+
+h1.doc-heading {
+  margin: 0 0 var(--space-4);
+  color: var(--ink-900);
+}
+
+.lead {
+  margin: 0 0 var(--space-5);
+  max-width: 480px;
+  font-size: 16px;
+  line-height: 28px;
+  color: var(--ink-500);
+}
+
+/* Status */
+.facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--space-1) var(--space-4);
+  margin: 0 0 var(--space-5);
+  line-height: 28px;
+}
+.facts dt {
+  font-size: 14px;
+  font-style: italic;
+  color: var(--ink-500);
+}
+.facts dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The toner and the drum, with Refresh beside them at the foot of the row: there is no room below at 540px. */
+.supplies {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-6);
+}
+.supplies > .soho-btn {
+  margin-left: auto;
+}
+.supplies .soho-percent {
+  max-width: 160px;
+}
+
+/* The design system's :disabled rule gives every button a hairline; a quiet button has none. */
+.soho-btn--quiet:disabled {
+  border-color: transparent;
+}
+
+.advice {
+  position: absolute;
+  top: var(--space-5);
+  right: var(--space-5);
+}
+
+/* Toner save */
+.checks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+/* Ink */
+.ink {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-6);
+}
+.sliders {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  width: 300px;
+}
+.curve {
+  margin: 0;
+  width: 160px;
+}
+.curve svg {
+  display: block;
+  width: 160px;
+  height: 160px;
+  overflow: visible;
+}
+.curve__axes {
+  fill: none;
+  stroke: var(--ink-500);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+.curve__calibrated {
+  fill: none;
+  stroke: var(--ink-300);
+  stroke-width: 1;
+  stroke-dasharray: 3 4;
+  vector-effect: non-scaling-stroke;
+}
+.curve__ink {
+  fill: none;
+  stroke: var(--ink-900);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+  filter: drop-shadow(0 0 0.6px currentColor);
+}
+.curve__point {
+  fill: var(--ink-900);
+}
+.curve figcaption {
+  margin-top: var(--space-2);
+  font-size: 14px;
+  line-height: 18px;
+  font-style: italic;
+  color: var(--ink-500);
+}
+
+/* Outcomes: a stamp when the settings are saved, the red pen when something went wrong. */
+.saved {
+  position: absolute;
+  right: var(--space-5);
+  bottom: var(--space-5);
+}
+.failure {
+  position: absolute;
+  left: var(--space-5);
+  right: var(--space-5);
+  bottom: var(--space-4);
+  margin: 0;
+}

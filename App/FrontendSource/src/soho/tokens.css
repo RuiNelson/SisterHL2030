@@ -1,0 +1,86 @@
+/* Escritório SOHO, tokens.json as CSS custom properties: Papel (light) and Secretária à noite (dark). */
+
+:root {
+  --font-serif: "Times New Roman", Times, "Liberation Serif", serif;
+  --font-marker: "Permanent Marker", "Marker Felt", cursive;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 16px;
+  --space-4: 24px;
+  --space-5: 40px;
+  --space-6: 64px;
+  --space-7: 96px;
+  --space-8: 144px;
+  --line-pitch: 28px;
+  --radius-0: 0px;
+  --radius-1: 2px;
+  --radius-wire: 1px;
+  --control-height: 40px;
+  --row-height: 52px;
+  --toolbar-height: 64px;
+  --sidebar-width: 248px;
+  --content-max: 760px;
+  --print-bleed: 0 0 0.6px currentColor;
+  --marker-bleed: 0 0 1.2px currentColor;
+  --print-none: none;
+  --paper: #f7f5f0;
+  --paper-sunk: #eceae4;
+  --ink-900: #1f1f1f;
+  --ink-700: #3d3d3d;
+  --ink-500: #6b6b6b;
+  --ink-300: #a8a8a8;
+  --rule: #d6d4ce;
+  --paper-hover: #efede7;
+  --red-pen: #b3261e;
+  --red-pen-faint: #b3261e26;
+  --postit: #fff3a6;
+  --postit-edge: #f2e17a;
+  --postit-ink: #262522;
+  --highlight: rgba(245, 226, 60, 0.6);
+  --staple: #8e9399;
+  --staple-shine: #d3d6da;
+  --focus: var(--ink-900);
+  --on-ink: var(--paper);
+  --window-lift: 0 2px 4px rgba(0, 0, 0, 0.08), 0 16px 40px rgba(0, 0, 0, 0.10);
+  --paper-lift: 0 1px 2px rgba(0, 0, 0, 0.10), 0 3px 8px rgba(0, 0, 0, 0.06);
+  --postit-curl: 0 10px 12px -8px rgba(0, 0, 0, 0.35), 0 1px 1px rgba(0, 0, 0, 0.08);
+  --staple-drop: 0 1px 0 rgba(0, 0, 0, 0.25);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #1c1c1b;
+    --paper-sunk: #252523;
+    --ink-900: #ecebe6;
+    --ink-700: #c9c8c3;
+    --ink-500: #9a9994;
+    --ink-300: #5e5d5a;
+    --rule: #3a3a37;
+    --paper-hover: #262624;
+    --red-pen: #ef6b5f;
+    --red-pen-faint: #ef6b5f2e;
+    --postit: #d9c95c;
+    --postit-edge: #c4b44a;
+    --postit-ink: #262522;
+    --highlight: rgba(230, 210, 60, 0.35);
+    --staple: #9aa0a6;
+    --staple-shine: #cfd3d7;
+    --window-lift: 0 2px 4px rgba(0, 0, 0, 0.5), 0 16px 40px rgba(0, 0, 0, 0.5);
+    --paper-lift: 0 1px 2px rgba(0, 0, 0, 0.5), 0 4px 12px rgba(0, 0, 0, 0.35);
+    --postit-curl: 0 10px 14px -8px rgba(0, 0, 0, 0.7);
+    --staple-drop: 0 1px 0 rgba(0, 0, 0, 0.6);
+  }
+}
+
+.doc-title { font-family: var(--font-serif); font-size: 36px; line-height: 44px; font-weight: 700; }
+.doc-heading { font-family: var(--font-serif); font-size: 22px; line-height: 28px; font-weight: 700; }
+.doc-subhead { font-family: var(--font-serif); font-size: 17px; line-height: 24px; font-weight: 400; font-style: italic; }
+.doc-body { font-family: var(--font-serif); font-size: 16px; line-height: 28px; font-weight: 400; }
+.doc-small { font-family: var(--font-serif); font-size: 13px; line-height: 18px; font-weight: 400; }
+.doc-label { font-family: var(--font-serif); font-size: 11px; line-height: 14px; font-weight: 700; letter-spacing: 0.08em; }
+.ui-control { font-family: var(--font-serif); font-size: 15px; line-height: 20px; font-weight: 400; }
+.ui-strong { font-family: var(--font-serif); font-size: 15px; line-height: 20px; font-weight: 700; }
+.ui-label { font-family: var(--font-serif); font-size: 14px; line-height: 18px; font-weight: 400; font-style: italic; }
+.marker-xl { font-family: var(--font-marker); font-size: 40px; line-height: 44px; font-weight: 400; }
+.marker { font-family: var(--font-marker); font-size: 22px; line-height: 28px; font-weight: 400; }
+.marker-note { font-family: var(--font-marker); font-size: 17px; line-height: 22px; font-weight: 400; }

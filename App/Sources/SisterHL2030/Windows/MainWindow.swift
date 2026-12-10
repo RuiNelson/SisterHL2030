@@ -14,6 +14,8 @@ final class MainWindow: Window {
         let driver: DriverState
         /// The printer's settings, when the printer application answers with them.
         let settings: PrinterSettings?
+        /// The toner and the drum, as the printer last reported them.
+        let supplies: [Supply]
         /// What the app is doing, while it does it, such as "Saving the settings…".
         let activity: String?
         /// The outcome of the last action, or why the settings can't be read.
@@ -26,6 +28,7 @@ final class MainWindow: Window {
     @Tell var view = View(
         driver: .unknown,
         settings: nil,
+        supplies: [],
         activity: "Looking for the driver…",
         message: nil,
         failed: false
@@ -37,6 +40,8 @@ final class MainWindow: Window {
     private var driver = DriverState.unknown
     /// The settings as last read.
     private var settings: PrinterSettings?
+    /// The supplies as last read.
+    private var supplies: [Supply] = []
     /// What the app is doing now.
     private var activity: String?
     /// The last outcome, and whether it was a failure.
@@ -47,9 +52,22 @@ final class MainWindow: Window {
     }
 
     /// Creates the window, in the middle of the screen, and starts looking for the driver.
+    ///
+    /// The page draws all of it, title bar included: the window has no frame, a fixed size, and the page's toolbar and
+    /// sidebar, marked `data-be-drag`, move it.
     init() {
-        super.init(title: "Sister HL2030", size: Size(width: 520, height: 640), position: .center)
+        super.init(
+            title: "Sister HL2030",
+            size: Size(width: 900, height: 540),
+            position: .center,
+            configuration: .normal.frameless(true).resizable(false)
+        )
         refresh()
+    }
+
+    /// Closes the window, which ends the app: the page's own close button, since the window has no title bar.
+    @Invocable func closeWindow() {
+        close()
     }
 
     /// Looks at the driver and reads the settings again.
@@ -85,15 +103,17 @@ final class MainWindow: Window {
         driver = DriverState.unknown
         driver.installedVersion = DriverState.installedVersion()
         do throws(IPPError) {
-            let response = try await client.getAttributes(PrinterSettings.attributeNames)
+            let response = try await client.getAttributes(PrinterSettings.attributeNames + Supply.attributeNames)
             driver.daemonRunning = true
             driver.printerRegistered = true
             // A driver from before the settings answers without them: showing the defaults would claim settings
             // it doesn't have, such as Pencil for a Newspaper-style build.
             driver.settingsSupported = response.values("print-style-default") != nil
             settings = driver.settingsSupported ? PrinterSettings(response: response) : nil
+            supplies = Supply.all(in: response)
         } catch {
             settings = nil
+            supplies = []
             switch error {
             case .unreachable:
                 break
@@ -115,6 +135,7 @@ final class MainWindow: Window {
         view = View(
             driver: driver,
             settings: settings,
+            supplies: supplies,
             activity: activity,
             message: message?.text,
             failed: message?.failed ?? false

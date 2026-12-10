@@ -89,6 +89,17 @@ struct IPPTests {
         #expect(Set(settings.attributes.map(\.name)) == Set(PrinterSettings.attributeNames))
     }
 
+    @Test func readsTheSuppliesAndLeavesOutUnknownLevels() {
+        let response = IPPMessage(code: 0, requestID: 1, attributes: [
+            IPPAttribute(group: IPPTag.printerAttributes, name: "marker-names", values: [
+                .string(tag: IPPTag.name, "Black toner (TN-2000)"),
+                .string(tag: IPPTag.name, "Drum (DR-2000)"),
+            ]),
+            IPPAttribute(group: IPPTag.printerAttributes, name: "marker-levels", values: [.integer(15), .integer(-1)]),
+        ])
+        #expect(Supply.all(in: response) == [Supply(name: "Black toner (TN-2000)", level: 15)])
+    }
+
     @Test func knowsWhichInkCurvesTheDriverCanDraw() {
         var settings = PrinterSettings.defaults
         #expect(settings.isDrawable)

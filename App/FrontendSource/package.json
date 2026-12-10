@@ -9,6 +9,7 @@
     "build": "tsc --noEmit && vite build"
   },
   "dependencies": {
+    "@fontsource/permanent-marker": "^5.3.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

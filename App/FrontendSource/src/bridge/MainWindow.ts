@@ -6,6 +6,8 @@ export interface MainWindowView {
   readonly driver: DriverState
   /** The printer's settings, when the printer application answers with them. */
   readonly settings?: PrinterSettings
+  /** The toner and the drum, as the printer last reported them. */
+  readonly supplies: readonly Supply[]
   /** What the app is doing, while it does it, such as "Saving the settings…". */
   readonly activity?: string
   /** The outcome of the last action, or why the settings can't be read. */
@@ -55,6 +57,19 @@ export interface PrinterSettings {
 /** How the driver turns greys into dots: the values of its `print-style` attribute. */
 export type PrintStyle = "pencil" | "newspaper"
 
+/**
+ * One of the printer's consumables, as the printer application reports it in `marker-names` and `marker-levels`.
+ *
+ * The HL-2030's toner sensor only knows OK, low and empty, which the driver reports as 100, 15 and 0; the drum is
+ * its rated life left, in percent.
+ */
+export interface Supply {
+  /** Its name, such as "Black toner (TN-2000)". */
+  readonly name: string
+  /** How much is left, from 0 to 100. */
+  readonly level: number
+}
+
 /** The state of `MainWindow`, which the page can only read. */
 export interface MainWindowState {
   /** What the page shows, which changes as the app learns about the driver and acts on it. */
@@ -88,6 +103,11 @@ export const MainWindow = Object.freeze({
     callback: (value: MainWindowState[Name]) => void
   ): () => void {
     return be.listen(name, callback as (value: unknown) => void)
+  },
+
+  /** Closes the window, which ends the app: the page's own close button, since the window has no title bar. */
+  closeWindow(): Promise<void> {
+    return be.invoke("closeWindow", {}) as Promise<void>
   },
 
   /** Looks at the driver and reads the settings again. */
