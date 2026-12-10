@@ -367,6 +367,12 @@ sdcassette pack "$APP_SRC/Sources/Frontend" \
 # beside the real one, since its paths are the package's.
 app_profile="$APP_SRC/.ReleaseDistribute.yaml"
 sed "s/^  Version: .*/  Version: \"$VERSION\"/" "$APP_SRC/Distribute.yaml" > "$app_profile"
+# A release builds the app from nothing. SwiftPM never deletes a resource
+# bundle once a target stops declaring resources, and sdbundler copies every
+# bundle named after one of the app's targets, so a stale one in
+# .bundlerBuild would ship inside the app: one did, with the driver payload
+# and the root install script the app carried before it stopped installing.
+rm -rf "$APP_SRC/.bundlerBuild"
 ( cd "$APP_SRC" && sdbundler Package.swift .ReleaseDistribute.yaml -p Mac -o Distributables --force )
 rm -f "$app_profile"
 APP_ROOT="$DISTRIB/root-app"
@@ -374,6 +380,13 @@ APP_PATH="$APP_ROOT/Applications/Sister HL2030.app"
 rm -rf "$APP_ROOT"
 mkdir -p "$APP_ROOT/Applications"
 ditto "$APP_SRC/Distributables/Sister HL2030.app" "$APP_PATH"
+# The app declares no resources, so it must carry no resource bundle.
+stray_bundles=$(find "$APP_PATH/Contents/Resources" -maxdepth 1 \( -name '*.bundle' -o -name '*.resources' \))
+if [ -n "$stray_bundles" ]; then
+  echo "The app carries resource bundles it does not declare:" >&2
+  echo "$stray_bundles" >&2
+  exit 1
+fi
 if [ "$SIGNED" = 1 ]; then
   echo "Signing the app for notarization…"
 else
