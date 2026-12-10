@@ -6,6 +6,8 @@ export interface MainWindowView {
   readonly driver: DriverState
   /** The printer's settings, when the printer application answers with them. */
   readonly settings?: PrinterSettings
+  /** The print styles the driver offers, in its order: the `style` keywords to choose from. */
+  readonly styles: readonly string[]
   /** The toner and the drum, as the printer last reported them. */
   readonly supplies: readonly Supply[]
   /** What the app is doing, while it does it, such as "Saving the settings…". */
@@ -40,8 +42,11 @@ export interface DriverState {
  * start of every job, so a change applies to the next page printed.
  */
 export interface PrinterSettings {
-  /** The halftone style. */
-  readonly style: PrintStyle
+  /**
+   * The halftone style: one of the driver's `print-style-supported` keywords, such as `pencil` (Atkinson). The
+   * driver may gain more, so it's a keyword, not a closed list.
+   */
+  readonly style: string
   /** Whether Draft sends the printer's own toner saving, PJL `ECONOMODE`. */
   readonly tonerSaveDraft: boolean
   /** Whether Normal does. */
@@ -53,9 +58,6 @@ export interface PrinterSettings {
   /** The percentage of black that black asks for, from 1 to 100. Zero always stays zero. */
   readonly inkMaximum: number
 }
-
-/** How the driver turns greys into dots: the values of its `print-style` attribute. */
-export type PrintStyle = "pencil" | "newspaper"
 
 /**
  * One of the printer's consumables, as the printer application reports it in `marker-names` and `marker-levels`.

@@ -119,6 +119,57 @@ h1.doc-heading {
   right: var(--space-5);
 }
 
+/* Print style: the choice on the left, the chosen style's simulation on the right, on its own sheet of paper. It is
+   drawn pixel for pixel, never smoothed, since the dots are the point; its own white is the paper. */
+.style {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-4);
+}
+.style .soho-choice {
+  flex: 1;
+}
+.sample {
+  margin: 0;
+}
+/* The two samples sit on top of each other. Changing style is the ChoiceGroup's motion: the print that leaves fades
+   and lifts 8px away while the new one settles down into place, 260 ms, ease-out. */
+.sample__prints {
+  position: relative;
+  width: 400px;
+  height: 280px;
+  box-shadow: var(--paper-lift);
+}
+.sample__prints img {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 400px;
+  height: 280px;
+  image-rendering: pixelated;
+  opacity: 0;
+  transform: translateY(-8px);
+  transition:
+    opacity 200ms ease,
+    transform 260ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.sample__prints img.is-shown {
+  z-index: 1;
+  opacity: 1;
+  transform: none;
+  transition-delay: 60ms;
+}
+.sample figcaption {
+  margin-top: var(--space-3);
+  font-size: 14px;
+  line-height: 18px;
+  font-style: italic;
+  color: var(--ink-500);
+}
+@media (prefers-reduced-motion: reduce) {
+  .sample__prints img { transition: none; }
+}
+
 /* Toner save */
 .checks {
   display: flex;
@@ -181,12 +232,7 @@ h1.doc-heading {
   color: var(--ink-500);
 }
 
-/* Outcomes: a stamp when the settings are saved, the red pen when something went wrong. */
-.saved {
-  position: absolute;
-  right: var(--space-5);
-  bottom: var(--space-5);
-}
+/* When something went wrong: the red pen. A save that worked says nothing; Save simply goes grey again. */
 .failure {
   position: absolute;
   left: var(--space-5);

@@ -21,8 +21,11 @@ namespace {
 // No-argument default is the built-in chart next to the binary.
 void usage() {
   std::cerr
-      << "usage: sister-preview [--chart] [--cell N] [-o out.bmp] [image]\n"
+      << "usage: sister-preview [--chart] [--cell N] [--style S] [-o out.bmp] [image]\n"
       << "  --chart     built-in gray ramp, midtones, and colour patches\n"
+      << "  --style S   only that print style (see --list-styles), alone and at\n"
+      << "              the image's own size: one pixel is one dot\n"
+      << "  --list-styles  each print style's keyword and title, tab-separated\n"
       << "  --cell N    AM screen dot radius in pixels (default 4, ~106 lpi\n"
       << "              / 32 levels at 600 dpi)\n"
       << "  image       JPEG/PNG/TIFF/BMP (converted with sips on macOS)\n"
@@ -292,11 +295,20 @@ int main(int argc, char** argv) {
   const char* input = nullptr;
   std::string output;
   unsigned cell = 4;
+  // With --style, one screen alone, pixel for pixel: the Sister HL2030 app's
+  // print style samples. Without, the three panels side by side.
+  const sisterhl2030::ScreenCalibration* style = nullptr;
 
   for (int i = 1; i < argc; ++i) {
     const char* a = argv[i];
     if (std::strcmp(a, "--help") == 0 || std::strcmp(a, "-h") == 0) {
       usage();
+      return 0;
+    }
+    if (std::strcmp(a, "--list-styles") == 0) {
+      for (const sisterhl2030::ScreenCalibration* screen : sisterhl2030::kScreens) {
+        std::cout << screen->style << '\t' << screen->title << '\n';
+      }
       return 0;
     }
     if (std::strcmp(a, "--chart") == 0) {
@@ -307,6 +319,13 @@ int main(int argc, char** argv) {
         return 2;
       }
       cell = static_cast<unsigned>(std::atoi(argv[++i]));
+    } else if (std::strcmp(a, "--style") == 0) {
+      if (i + 1 >= argc ||
+          !(style = sisterhl2030::screen_for_style(argv[i + 1]))) {
+        usage();
+        return 2;
+      }
+      ++i;
     } else if (std::strcmp(a, "-o") == 0) {
       if (i + 1 >= argc) {
         usage();
@@ -357,6 +376,22 @@ int main(int argc, char** argv) {
     for (size_t i = 0; i < rgb.size(); i += 3) {
       std::swap(rgb[i], rgb[i + 2]);
     }
+  }
+
+  if (style) {
+    // The dither alone, with the style's own cell: no transfer curve, so the
+    // sample shows the pattern each algorithm makes of the same image.
+    std::vector<uint8_t> paper;
+    halftone_rgb(rgb, w, h,
+                 style->clustered ? Screen::kClusteredDot45 : Screen::kAtkinson,
+                 style->clustered ? style->cell : cell, &paper);
+    if (!write_bmp_bgr(output.c_str(), w, h, paper)) {
+      std::perror(output.c_str());
+      return 1;
+    }
+    std::cerr << "Wrote " << output << " (" << w << "x" << h << "), "
+              << style->name << ", one pixel per dot.\n";
+    return 0;
   }
 
   std::vector<uint8_t> atk;

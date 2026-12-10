@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 import { useEffect, useState, type CSSProperties } from 'react'
-import atkinsonImage from './assets/atkinson.jpg'
-import newspaperImage from './assets/newspaper.jpg'
+import styleCatalogue from './assets/samples/styles.json'
 import {
   MainWindow,
   type DriverState,
@@ -13,9 +12,20 @@ import { connected, useView } from './useView'
 
 const initial: MainWindowView = {
   driver: { daemonRunning: false, printerRegistered: false, settingsSupported: false },
+  styles: [],
   supplies: [],
   failed: false,
 }
+
+/** Every print style's sample, rendered from the encoder on each build, by keyword: `pencil` -> its PNG's URL. */
+const samples: Record<string, string> = Object.fromEntries(
+  Object.entries(
+    import.meta.glob<string>('./assets/samples/*.png', { eager: true, query: '?url', import: 'default' }),
+  ).map(([path, url]) => [path.replace(/^.*\/(.+)\.png$/, '$1'), url]),
+)
+
+/** Each style's title, from the encoder's list as the build found it: `pencil` -> `Atkinson`. */
+const titles: Record<string, string> = Object.fromEntries(styleCatalogue.map((entry) => [entry.style, entry.title]))
 
 /** The sections of the sidebar. */
 type Section = 'status' | 'style' | 'toner' | 'ink'
@@ -89,13 +99,10 @@ export function Page() {
       <main className="soho-content">
         {section === 'status' && <Status view={view} busy={busy} />}
         {section !== 'status' && !draft && <Unavailable driver={view.driver} busy={busy} />}
-        {section === 'style' && draft && <Style settings={draft} change={change} />}
+        {section === 'style' && draft && <Style styles={view.styles} settings={draft} change={change} />}
         {section === 'toner' && draft && <Toner settings={draft} change={change} />}
         {section === 'ink' && draft && <Ink settings={draft} change={change} />}
 
-        {!busy && !changed && view.message && !view.failed && (
-          <span className="saved soho-stamp soho-stamp--ink">Saved</span>
-        )}
         {view.message && view.failed && <p className="failure soho-note">{view.message}</p>}
       </main>
     </div>
@@ -202,48 +209,59 @@ function Unavailable({ driver, busy }: { driver: DriverState; busy: boolean }) {
   )
 }
 
-/** The halftone style, each with a print of it. */
-function Style({ settings, change }: { settings: PrinterSettings; change: Change }) {
-  const options = [
-    {
-      style: 'pencil' as const,
-      title: 'Atkinson',
-      image: atkinsonImage,
-      alt: 'A printed coat of arms in fine, scattered dots, soft like pencil shading.',
-    },
-    {
-      style: 'newspaper' as const,
-      title: 'Newspaper',
-      image: newspaperImage,
-      alt: 'The same coat of arms in a crisp diagonal grid of dots, like a newspaper photo.',
-    },
-  ]
+/**
+ * The halftone style: every style the driver offers, in its order, with what each makes of the test target.
+ *
+ * The list is the driver's, not the page's, so a new dithering algorithm shows up here as soon as the driver has it. A
+ * style this build of the app has no sample for still appears, with its keyword as its name and an empty sheet.
+ */
+function Style({ styles, settings, change }: { styles: readonly string[]; settings: PrinterSettings; change: Change }) {
+  const options = (styles.length > 0 ? styles : [settings.style]).map((style) => ({
+    style,
+    title: titles[style] ?? style.charAt(0).toUpperCase() + style.slice(1),
+    sample: samples[style] as string | undefined,
+  }))
+  const chosen = options.find((option) => option.style === settings.style) ?? options[0]
   return (
     <section>
       <h1 className="doc-heading">Print style</h1>
-      <fieldset className="soho-choice">
-        <legend className="soho-choice__legend">How shaded areas and photos become dots</legend>
-        {options.map((option) => (
-          <label key={option.style} className="soho-choice__option">
-            <input
-              type="radio"
-              className="soho-choice__input"
-              name="style"
-              checked={settings.style === option.style}
-              onChange={() => change({ style: option.style })}
-            />
-            <span className="soho-choice__title">{option.title}</span>
-            <span className="soho-choice__figure">
-              <span className="soho-choice__clip">
-                <span className="soho-choice__print">
-                  <span className="soho-staple soho-staple--short" aria-hidden="true" />
-                  <img src={option.image} alt={option.alt} width={280} height={140} />
-                </span>
-              </span>
-            </span>
-          </label>
-        ))}
-      </fieldset>
+      <div className="style">
+        <fieldset className="soho-choice">
+          <legend className="soho-choice__legend">Dithering</legend>
+          {options.map((option) => (
+            <label key={option.style} className="soho-choice__option">
+              <input
+                type="radio"
+                className="soho-choice__input"
+                name="style"
+                checked={settings.style === option.style}
+                onChange={() => change({ style: option.style })}
+              />
+              <span className="soho-choice__title">{option.title}</span>
+            </label>
+          ))}
+        </fieldset>
+        <figure className="sample">
+          {/* 800 x 560 dots shown at 400 x 280: on a 2x screen, one screen pixel is one printed dot at 600 dpi. Every
+              sample stays in the page, stacked, so changing style cross-fades between them. */}
+          <div className="sample__prints">
+            {options.map((option) =>
+              option.sample ? (
+                <img
+                  key={option.style}
+                  className={option === chosen ? 'is-shown' : undefined}
+                  src={option.sample}
+                  width={400}
+                  height={280}
+                  alt={option === chosen ? `The test target dithered with ${option.title}, dot for dot at 600 dpi.` : ''}
+                  aria-hidden={option === chosen ? undefined : true}
+                />
+              ) : null,
+            )}
+          </div>
+          <figcaption>Simulated at 600 dpi, one screen pixel per dot: 1.33 × 0.93 inches.</figcaption>
+        </figure>
+      </div>
     </section>
   )
 }

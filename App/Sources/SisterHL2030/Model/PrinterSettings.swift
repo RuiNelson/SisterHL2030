@@ -1,20 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-/// How the driver turns greys into dots: the values of its `print-style` attribute.
-enum PrintStyle: String, Codable, Sendable {
-    /// Atkinson error diffusion: dots scattered individually, a soft texture like pencil shading.
-    case pencil
-    /// The 45° clustered-dot screen: dots grouped into a crisp grid, like a newspaper photo.
-    case newspaper
-}
-
 /// The driver's settings, the printer's defaults that the app shows and changes.
 ///
 /// Each is one of the printer application's vendor attributes, stored by PAPPL as `xxx-default` and read at the
 /// start of every job, so a change applies to the next page printed.
 struct PrinterSettings: Codable, Equatable, Sendable {
-    /// The halftone style.
-    var style: PrintStyle
+    /// The halftone style: one of the driver's `print-style-supported` keywords, such as `pencil` (Atkinson). The
+    /// driver may gain more, so it's a keyword, not a closed list.
+    var style: String
     /// Whether Draft sends the printer's own toner saving, PJL `ECONOMODE`.
     var tonerSaveDraft: Bool
     /// Whether Normal does.
@@ -28,7 +21,7 @@ struct PrinterSettings: Codable, Equatable, Sendable {
 
     /// What a printer nobody has adjusted prints with: the driver's own defaults.
     static let defaults = PrinterSettings(
-        style: .pencil,
+        style: "pencil",
         tonerSaveDraft: true,
         tonerSaveNormal: true,
         tonerSaveFine: false,
@@ -36,8 +29,10 @@ struct PrinterSettings: Codable, Equatable, Sendable {
         inkMaximum: 100
     )
 
-    /// The printer's attributes that hold the settings, for Get-Printer-Attributes.
+    /// The printer's attributes that hold the settings, for Get-Printer-Attributes. `print-style-supported` comes along:
+    /// it lists the styles to choose from.
     static let attributeNames = [
+        "print-style-supported",
         "print-style-default",
         "toner-save-draft-default",
         "toner-save-normal-default",
@@ -45,6 +40,11 @@ struct PrinterSettings: Codable, Equatable, Sendable {
         "ink-midpoint-default",
         "ink-maximum-default",
     ]
+
+    /// The styles the driver offers, in its order, from a Get-Printer-Attributes response.
+    static func styles(in response: IPPMessage) -> [String] {
+        response.values("print-style-supported")?.compactMap(\.text) ?? []
+    }
 
     /// Whether the driver can draw the ink curve: a maximum from 1 to 100, and a midpoint above 0 and below it.
     var isDrawable: Bool {
@@ -57,7 +57,7 @@ struct PrinterSettings: Codable, Equatable, Sendable {
             IPPAttribute(group: IPPTag.printerAttributes, name: name, values: [value])
         }
         return [
-            attribute("print-style-default", .string(tag: IPPTag.keyword, style.rawValue)),
+            attribute("print-style-default", .string(tag: IPPTag.keyword, style)),
             attribute("toner-save-draft-default", .boolean(tonerSaveDraft)),
             attribute("toner-save-normal-default", .boolean(tonerSaveNormal)),
             attribute("toner-save-fine-default", .boolean(tonerSaveFine)),
@@ -68,7 +68,7 @@ struct PrinterSettings: Codable, Equatable, Sendable {
 
     /// Creates settings from their values.
     init(
-        style: PrintStyle,
+        style: String,
         tonerSaveDraft: Bool,
         tonerSaveNormal: Bool,
         tonerSaveFine: Bool,
@@ -101,8 +101,7 @@ struct PrinterSettings: Codable, Equatable, Sendable {
             }
             return fallback
         }
-        style = response.values("print-style-default")?.first?.text.flatMap(PrintStyle.init(rawValue:))
-            ?? defaults.style
+        style = response.values("print-style-default")?.first?.text ?? defaults.style
         tonerSaveDraft = boolean("toner-save-draft-default", defaults.tonerSaveDraft)
         tonerSaveNormal = boolean("toner-save-normal-default", defaults.tonerSaveNormal)
         tonerSaveFine = boolean("toner-save-fine-default", defaults.tonerSaveFine)

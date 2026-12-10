@@ -14,6 +14,8 @@ final class MainWindow: Window {
         let driver: DriverState
         /// The printer's settings, when the printer application answers with them.
         let settings: PrinterSettings?
+        /// The print styles the driver offers, in its order: the `style` keywords to choose from.
+        let styles: [String]
         /// The toner and the drum, as the printer last reported them.
         let supplies: [Supply]
         /// What the app is doing, while it does it, such as "Saving the settings…".
@@ -28,6 +30,7 @@ final class MainWindow: Window {
     @Tell var view = View(
         driver: .unknown,
         settings: nil,
+        styles: [],
         supplies: [],
         activity: "Looking for the driver…",
         message: nil,
@@ -40,6 +43,8 @@ final class MainWindow: Window {
     private var driver = DriverState.unknown
     /// The settings as last read.
     private var settings: PrinterSettings?
+    /// The styles as last read.
+    private var styles: [String] = []
     /// The supplies as last read.
     private var supplies: [Supply] = []
     /// What the app is doing now.
@@ -107,12 +112,14 @@ final class MainWindow: Window {
             driver.daemonRunning = true
             driver.printerRegistered = true
             // A driver from before the settings answers without them: showing the defaults would claim settings
-            // it doesn't have, such as Pencil for a Newspaper-style build.
+            // it doesn't have, such as Atkinson for a Newspaper-style build.
             driver.settingsSupported = response.values("print-style-default") != nil
             settings = driver.settingsSupported ? PrinterSettings(response: response) : nil
+            styles = PrinterSettings.styles(in: response)
             supplies = Supply.all(in: response)
         } catch {
             settings = nil
+            styles = []
             supplies = []
             switch error {
             case .unreachable:
@@ -135,6 +142,7 @@ final class MainWindow: Window {
         view = View(
             driver: driver,
             settings: settings,
+            styles: styles,
             supplies: supplies,
             activity: activity,
             message: message?.text,

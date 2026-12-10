@@ -70,7 +70,7 @@ struct IPPTests {
             IPPAttribute(group: IPPTag.printerAttributes, name: "ink-maximum-default", values: [.integer(80)]),
         ])
         let settings = PrinterSettings(response: response)
-        #expect(settings.style == .newspaper)
+        #expect(settings.style == "newspaper")
         #expect(settings.tonerSaveFine)
         #expect(settings.inkMaximum == 80)
         // Absent from the response: the driver's defaults.
@@ -80,13 +80,13 @@ struct IPPTests {
 
     @Test func writesEverySettingItReads() throws {
         var settings = PrinterSettings.defaults
-        settings.style = .newspaper
+        settings.style = "newspaper"
         settings.tonerSaveNormal = false
         settings.inkMidpoint = 35
         settings.inkMaximum = 90
         let echoed = IPPMessage(code: 0, requestID: 1, attributes: settings.attributes)
         #expect(PrinterSettings(response: try IPPMessage.decode(echoed.encoded())) == settings)
-        #expect(Set(settings.attributes.map(\.name)) == Set(PrinterSettings.attributeNames))
+        #expect(Set(settings.attributes.map(\.name)) == Set(PrinterSettings.attributeNames).subtracting(["print-style-supported"]))
     }
 
     @Test func readsTheSuppliesAndLeavesOutUnknownLevels() {

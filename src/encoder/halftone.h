@@ -430,6 +430,7 @@ struct ScreenCalibration {
   float max_toner_fine;
   const char* name;   // "Atkinson" or "AM45", for logs
   const char* style;  // its `print-style` keyword: "pencil" or "newspaper"
+  const char* title;  // what people see it called: the web UI, the app
 };
 
 // `inline`, so every file shares one object rather than a copy each:
@@ -443,7 +444,8 @@ inline constexpr ScreenCalibration kAtkinsonScreen = {
     kAtkinsonMaxTonerDraftNormal,
     kAtkinsonMaxTonerFine,
     "Atkinson",
-    "pencil"};
+    "pencil",
+    "Atkinson"};
 inline constexpr ScreenCalibration kAm45Screen = {
     true,
     kAm45Cell,
@@ -453,10 +455,13 @@ inline constexpr ScreenCalibration kAm45Screen = {
     kAm45MaxTonerDraftNormal,
     kAm45MaxTonerFine,
     "AM45",
-    "newspaper"};
+    "newspaper",
+    "Newspaper"};
 
 // Every screen a job can print with, in the order the printer application
-// advertises them. Both are always compiled in: the choice is made per job,
+// advertises them -- and the order the app and the web UI list them in, so a
+// new dithering algorithm is one more calibration and one more entry here:
+// its keyword, title, web UI label and app sample all follow from this list. Both are always compiled in: the choice is made per job,
 // from the `print-style` attribute (the job's own, else the printer's
 // default), so one binary -- and one installer -- serves either style.
 inline constexpr const ScreenCalibration* kScreens[] = {&kAtkinsonScreen,

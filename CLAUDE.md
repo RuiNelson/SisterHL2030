@@ -107,6 +107,16 @@ renders both screens side by side. `SISTER_HALFTONE_SCREEN` is gone; an old
 build tree that still has it in its cache gets one warning and the entry is
 dropped.
 
+**More dithering algorithms are coming, so nothing outside the encoder lists
+the styles.** `sisterhl2030::kScreens` is the list: each `ScreenCalibration`
+carries its `print-style` keyword and its `title`, and from it follow
+`print-style-supported`, the web UI's labels (`web_strings()`),
+`sister-preview --list-styles`, the app's samples (one per style, rendered by
+`App/Scripts/BuildFrontend.py`) and the app's choices, which come from the
+driver's `print-style-supported` at run time. Adding a screen is a
+calibration, its dither, and one entry in `kScreens`; keep the keywords that
+exist, since printers store them as their default.
+
 The ink curve (`InkCurve` in `halftone.h`) is the **user's preference, not
 a calibration**: x → maximum · x^g through 50 % → midpoint, composed
 *before* the dot transfer table, so the darkness model and the screen's ink

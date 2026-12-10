@@ -76,15 +76,21 @@ constexpr const char* kInkMaximum = "ink-maximum";
 // and each value as "name.value"; without these the page shows the raw
 // attribute names. Only English: it is the one language PAPPL itself ships,
 // so a browser asking for anything else gets English keys throughout anyway.
-constexpr const char* kStrings =
-    "\"print-style\" = \"Print style\";\n"
-    "\"print-style.pencil\" = \"Atkinson (soft, scattered dots)\";\n"
-    "\"print-style.newspaper\" = \"Newspaper (crisp dot grid)\";\n"
-    "\"toner-save-draft\" = \"Toner save in Draft\";\n"
-    "\"toner-save-normal\" = \"Toner save in Normal\";\n"
-    "\"toner-save-fine\" = \"Toner save in Fine\";\n"
-    "\"ink-midpoint\" = \"Ink at mid-grey (%)\";\n"
-    "\"ink-maximum\" = \"Ink at black (%)\";\n";
+// The styles' labels are their titles in sisterhl2030::kScreens.
+std::string web_strings() {
+  std::string strings = "\"print-style\" = \"Print style\";\n";
+  for (const sisterhl2030::ScreenCalibration* screen : sisterhl2030::kScreens) {
+    strings += std::string("\"print-style.") + screen->style + "\" = \"" +
+               screen->title + "\";\n";
+  }
+  strings +=
+      "\"toner-save-draft\" = \"Toner save in Draft\";\n"
+      "\"toner-save-normal\" = \"Toner save in Normal\";\n"
+      "\"toner-save-fine\" = \"Toner save in Fine\";\n"
+      "\"ink-midpoint\" = \"Ink at mid-grey (%)\";\n"
+      "\"ink-maximum\" = \"Ink at black (%)\";\n";
+  return strings;
+}
 
 // What an untouched printer does: Draft and Normal save toner, Fine does not,
 // as every release before these settings existed.
@@ -1109,7 +1115,9 @@ pappl_system_t* make_system(int num_options, cups_option_t* options,
   }
   // A path of our own, not "/en.strings": that would replace PAPPL's whole
   // English catalogue rather than add to it.
-  papplSystemAddStringsData(system, "/sister-en.strings", "en", kStrings);
+  // PAPPL keeps the pointer, not a copy: the text has to outlive the system.
+  static const std::string strings = web_strings();
+  papplSystemAddStringsData(system, "/sister-en.strings", "en", strings.c_str());
   papplSystemSetMaxClients(system, 16);
   papplSystemSetMaxSubscriptions(system, 8);
   // Default is 1 GiB uncompressed. Legal @ 600 dpi sGray is ~40 MB; this

@@ -19,9 +19,10 @@ struct DaemonTests {
             let client = Self.client(port: port, printer: "Brother_HL_2030")
             let read = try await client.getAttributes(PrinterSettings.attributeNames)
             #expect(PrinterSettings(response: read) == PrinterSettings.defaults)
+            #expect(PrinterSettings.styles(in: read) == ["pencil", "newspaper"])
 
             let wanted = PrinterSettings(
-                style: .newspaper,
+                style: "newspaper",
                 tonerSaveDraft: false,
                 tonerSaveNormal: true,
                 tonerSaveFine: true,
