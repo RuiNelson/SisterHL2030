@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 import { useEffect, useState, type CSSProperties } from 'react'
 import styleCatalogue from './assets/samples/styles.json'
+import thumbDown from './assets/thumb-down.svg?raw'
+import thumbUp from './assets/thumb-up.svg?raw'
 import {
   MainWindow,
   type DriverState,
@@ -159,9 +161,13 @@ function Status({ view, busy }: { view: MainWindowView; busy: boolean }) {
         <dd>{driver.printerRegistered ? 'Connected' : 'Not found'}</dd>
       </dl>
       <div className="supplies">
-        {view.supplies.map((supply) => (
-          <SupplyCalendar key={supply.name} supply={supply} />
-        ))}
+        {view.supplies.map((supply) =>
+          /toner/i.test(supply.name) ? (
+            <TonerVerdict key={supply.name} supply={supply} />
+          ) : (
+            <SupplyCalendar key={supply.name} supply={supply} />
+          ),
+        )}
         <button type="button" className="soho-btn" disabled={busy} onClick={() => connected && MainWindow.refresh()}>
           Refresh
         </button>
@@ -171,11 +177,24 @@ function Status({ view, busy }: { view: MainWindowView; busy: boolean }) {
   )
 }
 
+/**
+ * The toner as a thumb up or down. Its sensor only knows OK, low and empty, which the driver
+ * reports as 100, 15 and 0, so a percentage would claim a precision it doesn't have.
+ */
+function TonerVerdict({ supply }: { supply: Supply }) {
+  const ok = supply.level > 15
+  const word = ok ? 'OK' : supply.level === 0 ? 'Empty' : 'Low'
+  return (
+    <div className={`verdict${ok ? '' : ' verdict--red'}`} role="img" aria-label={`${supply.name}: ${word}`}>
+      <span className="verdict__hand" aria-hidden="true" dangerouslySetInnerHTML={{ __html: ok ? thumbUp : thumbDown }} />
+      <span className="soho-percent__label">{supply.name}</span>
+      <span className="soho-percent__value">{word}</span>
+    </div>
+  )
+}
+
 /** A supply as a page of the desk calendar: red when it asks for action. */
 function SupplyCalendar({ supply }: { supply: Supply }) {
-  // The toner sensor only knows OK, low and empty, which the driver reports as 100, 15 and 0: say so in words.
-  const toner = /toner/i.test(supply.name)
-  const value = !toner ? `${supply.level} %` : supply.level === 0 ? 'Empty' : supply.level <= 15 ? 'Low' : 'OK'
   return (
     <div
       className={`soho-percent${supply.level <= 15 ? ' soho-percent--red' : ''}`}
@@ -192,7 +211,7 @@ function SupplyCalendar({ supply }: { supply: Supply }) {
         ))}
       </div>
       <span className="soho-percent__label">{supply.name}</span>
-      <span className="soho-percent__value">{value}</span>
+      <span className="soho-percent__value">{supply.level} %</span>
     </div>
   )
 }

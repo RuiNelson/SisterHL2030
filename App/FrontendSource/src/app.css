@@ -108,6 +108,32 @@ h1.doc-heading {
   max-width: 160px;
 }
 
+/* The toner's thumb, in the same box as the calendar page beside it (80 × 100) so the labels line up. */
+.verdict {
+  display: inline-flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  font-family: var(--font-serif);
+  color: var(--ink-900);
+  text-shadow: var(--print-bleed);
+}
+.verdict__hand {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 80px;
+  height: 100px;
+}
+.verdict__hand svg {
+  width: 64px;
+  height: 64px;
+  overflow: visible;
+  filter: drop-shadow(0 0 0.6px currentColor);
+}
+.verdict--red .verdict__hand {
+  color: var(--red-pen);
+}
+
 /* The design system's :disabled rule gives every button a hairline; a quiet button has none. */
 .soho-btn--quiet:disabled {
   border-color: transparent;
