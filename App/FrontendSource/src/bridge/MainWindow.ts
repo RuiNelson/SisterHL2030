@@ -53,10 +53,10 @@ export interface PrinterSettings {
   readonly tonerSaveNormal: boolean
   /** Whether Fine does. */
   readonly tonerSaveFine: boolean
-  /** The percentage of black that mid-grey asks for, above 0 and below `inkMaximum`. */
-  readonly inkMidpoint: number
-  /** The percentage of black that black asks for, from 1 to 100. Zero always stays zero. */
-  readonly inkMaximum: number
+  /** The ink level for 50 % darkness, in percent to a tenth: above 0 and below `inkSaturationPoint`. */
+  readonly inkMidPoint: number
+  /** The ink level for 100 % darkness, in percent to a tenth: above 0 and up to 100. No darkness always gets no ink. */
+  readonly inkSaturationPoint: number
 }
 
 /**
@@ -66,7 +66,7 @@ export interface PrinterSettings {
  * its rated life left, in percent.
  */
 export interface Supply {
-  /** Its name, such as "Black toner (TN-2000)". */
+  /** Its name, such as "Black Toner (TN-2000)". */
   readonly name: string
   /** How much is left, from 0 to 100. */
   readonly level: number

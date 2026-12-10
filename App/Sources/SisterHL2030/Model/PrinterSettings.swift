@@ -14,10 +14,10 @@ struct PrinterSettings: Codable, Equatable, Sendable {
     var tonerSaveNormal: Bool
     /// Whether Fine does.
     var tonerSaveFine: Bool
-    /// The percentage of black that mid-grey asks for, above 0 and below `inkMaximum`.
-    var inkMidpoint: Int
-    /// The percentage of black that black asks for, from 1 to 100. Zero always stays zero.
-    var inkMaximum: Int
+    /// The ink level for 50 % darkness, in percent to a tenth: above 0 and below `inkSaturationPoint`.
+    var inkMidPoint: Double
+    /// The ink level for 100 % darkness, in percent to a tenth: above 0 and up to 100. No darkness always gets no ink.
+    var inkSaturationPoint: Double
 
     /// What a printer nobody has adjusted prints with: the driver's own defaults.
     static let defaults = PrinterSettings(
@@ -25,8 +25,8 @@ struct PrinterSettings: Codable, Equatable, Sendable {
         tonerSaveDraft: true,
         tonerSaveNormal: true,
         tonerSaveFine: false,
-        inkMidpoint: 50,
-        inkMaximum: 100
+        inkMidPoint: 50,
+        inkSaturationPoint: 100
     )
 
     /// The printer's attributes that hold the settings, for Get-Printer-Attributes. `print-style-supported` comes along:
@@ -37,8 +37,8 @@ struct PrinterSettings: Codable, Equatable, Sendable {
         "toner-save-draft-default",
         "toner-save-normal-default",
         "toner-save-fine-default",
-        "ink-midpoint-default",
-        "ink-maximum-default",
+        "ink-mid-point-default",
+        "ink-saturation-point-default",
     ]
 
     /// The styles the driver offers, in its order, from a Get-Printer-Attributes response.
@@ -46,9 +46,17 @@ struct PrinterSettings: Codable, Equatable, Sendable {
         response.values("print-style-supported")?.compactMap(\.text) ?? []
     }
 
-    /// Whether the driver can draw the ink curve: a maximum from 1 to 100, and a midpoint above 0 and below it.
+    /// Whether the driver can draw the ink curve: a saturation point above 0 and up to 100 %, and a mid point above 0
+    /// and below it, as the driver sees them, in tenths of a percent.
     var isDrawable: Bool {
-        (1 ... 100).contains(inkMaximum) && inkMidpoint > 0 && inkMidpoint < inkMaximum
+        let mid = Self.tenths(inkMidPoint)
+        let saturation = Self.tenths(inkSaturationPoint)
+        return (1 ... 1000).contains(saturation) && mid > 0 && mid < saturation
+    }
+
+    /// An ink level as the driver's attributes hold it: in tenths of a percent.
+    static func tenths(_ percent: Double) -> Int32 {
+        Int32((percent * 10).rounded())
     }
 
     /// The settings as Set-Printer-Attributes takes them, in the printer-attributes group.
@@ -61,8 +69,8 @@ struct PrinterSettings: Codable, Equatable, Sendable {
             attribute("toner-save-draft-default", .boolean(tonerSaveDraft)),
             attribute("toner-save-normal-default", .boolean(tonerSaveNormal)),
             attribute("toner-save-fine-default", .boolean(tonerSaveFine)),
-            attribute("ink-midpoint-default", .integer(Int32(inkMidpoint))),
-            attribute("ink-maximum-default", .integer(Int32(inkMaximum))),
+            attribute("ink-mid-point-default", .integer(Self.tenths(inkMidPoint))),
+            attribute("ink-saturation-point-default", .integer(Self.tenths(inkSaturationPoint))),
         ]
     }
 
@@ -72,15 +80,15 @@ struct PrinterSettings: Codable, Equatable, Sendable {
         tonerSaveDraft: Bool,
         tonerSaveNormal: Bool,
         tonerSaveFine: Bool,
-        inkMidpoint: Int,
-        inkMaximum: Int
+        inkMidPoint: Double,
+        inkSaturationPoint: Double
     ) {
         self.style = style
         self.tonerSaveDraft = tonerSaveDraft
         self.tonerSaveNormal = tonerSaveNormal
         self.tonerSaveFine = tonerSaveFine
-        self.inkMidpoint = inkMidpoint
-        self.inkMaximum = inkMaximum
+        self.inkMidPoint = inkMidPoint
+        self.inkSaturationPoint = inkSaturationPoint
     }
 
     /// Reads the settings from a Get-Printer-Attributes response.
@@ -95,9 +103,9 @@ struct PrinterSettings: Codable, Equatable, Sendable {
             }
             return fallback
         }
-        func integer(_ name: String, _ fallback: Int) -> Int {
-            if case let .integer(value) = response.values(name)?.first {
-                return Int(value)
+        func percent(_ name: String, _ fallback: Double) -> Double {
+            if case let .integer(tenths) = response.values(name)?.first {
+                return Double(tenths) / 10
             }
             return fallback
         }
@@ -105,7 +113,7 @@ struct PrinterSettings: Codable, Equatable, Sendable {
         tonerSaveDraft = boolean("toner-save-draft-default", defaults.tonerSaveDraft)
         tonerSaveNormal = boolean("toner-save-normal-default", defaults.tonerSaveNormal)
         tonerSaveFine = boolean("toner-save-fine-default", defaults.tonerSaveFine)
-        inkMidpoint = integer("ink-midpoint-default", defaults.inkMidpoint)
-        inkMaximum = integer("ink-maximum-default", defaults.inkMaximum)
+        inkMidPoint = percent("ink-mid-point-default", defaults.inkMidPoint)
+        inkSaturationPoint = percent("ink-saturation-point-default", defaults.inkSaturationPoint)
     }
 }

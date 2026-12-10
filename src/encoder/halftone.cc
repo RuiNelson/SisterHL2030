@@ -541,16 +541,16 @@ void apply_transfer(uint8_t* toner, size_t n, const std::vector<uint8_t>& lut) {
 }
 
 bool ink_curve_valid(const InkCurve& curve) {
-  return curve.maximum >= 1 && curve.maximum <= 100 && curve.midpoint > 0 &&
-         curve.midpoint < curve.maximum;
+  return curve.saturation_point >= 1 && curve.saturation_point <= kInkScale &&
+         curve.mid_point > 0 && curve.mid_point < curve.saturation_point;
 }
 
 InkCurve drawable_ink_curve(const InkCurve& curve) {
   if (ink_curve_valid(curve)) return curve;
   InkCurve line;
-  line.maximum = std::clamp(curve.maximum, 1, 100);
-  line.midpoint = std::max(1, line.maximum / 2);
-  // Only a maximum of 1 % has no whole midpoint below it.
+  line.saturation_point = std::clamp(curve.saturation_point, 1, kInkScale);
+  line.mid_point = std::max(1, line.saturation_point / 2);
+  // Only a saturation point of 0.1 % has no whole mid point below it.
   return ink_curve_valid(line) ? line : InkCurve{};
 }
 
@@ -561,17 +561,20 @@ std::vector<uint8_t> ink_curve_lut(const InkCurve& curve) {
   }
   // The defaults short-circuit rather than trusting pow() to come back with
   // exactly x: an untouched printer must be byte-identical to the calibration.
-  if (!ink_curve_valid(curve) || (curve.midpoint == kInkMidpointDefault &&
-                                  curve.maximum == kInkMaximumDefault)) {
+  if (!ink_curve_valid(curve) ||
+      (curve.mid_point == kInkMidPointDefault &&
+       curve.saturation_point == kInkSaturationPointDefault)) {
     return lut;
   }
-  const double maximum = curve.maximum / 100.0;
-  // maximum * 0.5^g == midpoint  =>  g = log2(maximum / midpoint).
-  const double gamma = std::log2(curve.maximum / static_cast<double>(curve.midpoint));
+  const double saturation =
+      curve.saturation_point / static_cast<double>(kInkScale);
+  // saturation * 0.5^g == mid point  =>  g = log2(saturation / mid point).
+  const double gamma = std::log2(curve.saturation_point /
+                                 static_cast<double>(curve.mid_point));
   for (int i = 1; i < 256; ++i) {
     const double x = i / 255.0;
-    lut[static_cast<size_t>(i)] = static_cast<uint8_t>(
-        std::lround(std::clamp(maximum * std::pow(x, gamma), 0.0, 1.0) * 255.0));
+    lut[static_cast<size_t>(i)] = static_cast<uint8_t>(std::lround(
+        std::clamp(saturation * std::pow(x, gamma), 0.0, 1.0) * 255.0));
   }
   return lut;
 }

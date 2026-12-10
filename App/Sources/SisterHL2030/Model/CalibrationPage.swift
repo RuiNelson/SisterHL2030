@@ -6,12 +6,13 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-/// The ink calibration page: a row of eleven patches, at ink levels from 0 % to 100 %, headed by how they print.
+/// The ink calibration page: 41 patches, at ink levels from 0 % to 100 % every 2.5 %, headed by how they print.
 ///
 /// It is what the user reads the ink levels off: which ink level looks like which darkness on this printer. So it
 /// prints with no ink levels of its own, the driver's straight line, and each patch asks for exactly its ink level,
 /// the toner the ink curve would hand on. Only what changes how an ink level looks goes with it: the dithering and
-/// the toner saving, at Normal quality. Each patch is 1.5 cm square, enough to judge a grey and little toner to spend.
+/// the toner saving, at Normal quality. Each patch is 1.5 cm square, enough to judge a grey and little toner to spend,
+/// in six rows of seven; the last has six.
 ///
 /// It goes to the printer application as a greyscale PNG, which PAPPL rasterises itself. The PNG carries its
 /// resolution, so with `print-scaling=none` it prints at its true size, centred on the sheet: 7.5 × 10 inches, which
@@ -19,7 +20,9 @@ import UniformTypeIdentifiers
 /// at the top of the sheet; white costs no toner.
 struct CalibrationPage: Sendable {
     /// The patches, as ink levels in percent.
-    static let steps = Array(stride(from: 0, through: 100, by: 10))
+    static let steps = Array(stride(from: 0.0, through: 100, by: 2.5))
+    /// The patches in a row.
+    static let perRow = 7
     /// The image's resolution.
     static let pixelsPerInch = 300
     /// The image's size, in points.
@@ -48,39 +51,49 @@ struct CalibrationPage: Sendable {
         return [
             attribute("print-style", .string(tag: IPPTag.keyword, settings.style)),
             attribute("toner-save-normal", .boolean(settings.tonerSaveNormal)),
-            attribute("ink-midpoint", .integer(Int32(straight.inkMidpoint))),
-            attribute("ink-maximum", .integer(Int32(straight.inkMaximum))),
+            attribute("ink-mid-point", .integer(PrinterSettings.tenths(straight.inkMidPoint))),
+            attribute("ink-saturation-point", .integer(PrinterSettings.tenths(straight.inkSaturationPoint))),
             attribute("print-quality", .enumeration(4)),
             attribute("print-scaling", .string(tag: IPPTag.keyword, "none")),
         ]
     }
 
     /// The grey a patch is drawn in, 0 black to 255 white: the one the driver turns into the toner nearest that ink
-    /// level.
-    static func gray(inkLevel: Int) -> UInt8 {
-        grays[inkLevel]
+    /// level, in percent.
+    static func gray(inkLevel: Double) -> UInt8 {
+        let target = lround(inkLevel * 255 / 100)
+        let best = tonerOfGray.indices.min { abs(tonerOfGray[$0] - target) < abs(tonerOfGray[$1] - target) }
+        return UInt8(best ?? 255)
     }
 
-    /// The grey for each ink level from 0 % to 100 %.
-    private static let grays: [UInt8] = {
-        let tonerOfGray = (0 ... 255).map { LaserCurve.toner(gray: UInt8($0)) }
-        return (0 ... 100).map { level in
-            let target = lround(Double(level) * 255 / 100)
-            let best = tonerOfGray.indices.min { abs(tonerOfGray[$0] - target) < abs(tonerOfGray[$1] - target) }
-            return UInt8(best ?? 255)
-        }
-    }()
+    /// The toner the driver makes of each grey.
+    private static let tonerOfGray = (0 ... 255).map { LaserCurve.toner(gray: UInt8($0)) }
+
+    /// An ink level as the page labels it, always to a tenth, as the app shows it: "50.0 %", "52.5 %".
+    static func label(_ inkLevel: Double) -> String {
+        String(format: "%.1f %%", inkLevel)
+    }
 
     /// A patch's side, in points: 1.5 cm.
     static let patchSide: CGFloat = 1.5 / 2.54 * 72
     /// The paper between two patches, in points.
-    static let patchGap: CGFloat = 6
+    static let patchGap: CGFloat = 12
 
-    /// Where a patch is, in points from the image's top left corner: in a row, centred, under the heading.
+    /// The room from one row of patches to the next, in points: a patch and its label.
+    static let rowPitch: CGFloat = patchSide + 30
+
+    /// Where a patch is, in points from the image's top left corner: in rows of seven under the heading, centred.
     static func patch(_ index: Int) -> CGRect {
-        let row = CGFloat(steps.count) * patchSide + CGFloat(steps.count - 1) * patchGap
-        let left = (size.width - row) / 2
-        return CGRect(x: left + CGFloat(index) * (patchSide + patchGap), y: 100, width: patchSide, height: patchSide)
+        let row = index / perRow
+        let column = index % perRow
+        let widest = CGFloat(perRow) * patchSide + CGFloat(perRow - 1) * patchGap
+        let left = (size.width - widest) / 2
+        return CGRect(
+            x: left + CGFloat(column) * (patchSide + patchGap),
+            y: 100 + CGFloat(row) * rowPitch,
+            width: patchSide,
+            height: patchSide
+        )
     }
 
     /// The page as a PNG, or `nil` if it can't be drawn.
@@ -139,20 +152,20 @@ struct CalibrationPage: Sendable {
         )
         Self.text(stamp, font: body, x: 0, baseline: height - 74, in: context)
 
-        for (index, percent) in Self.steps.enumerated() {
+        for (index, level) in Self.steps.enumerated() {
             let patch = Self.patch(index)
             // Flipped from the top left corner to CoreGraphics' bottom left.
             let rect = CGRect(x: patch.minX, y: height - patch.maxY, width: patch.width, height: patch.height)
             // Hard edges: a patch is one grey, with no antialiased rim of others.
             context.setShouldAntialias(false)
-            context.setFillColor(gray: CGFloat(Self.gray(inkLevel: percent)) / 255, alpha: 1)
+            context.setFillColor(gray: CGFloat(Self.gray(inkLevel: level)) / 255, alpha: 1)
             context.fill(rect)
             // The outline, so the white patch has edges too.
             context.setStrokeColor(gray: 0, alpha: 1)
             context.setLineWidth(0.5)
             context.stroke(rect)
             context.setShouldAntialias(true)
-            Self.text("\(percent) %", font: label, x: patch.midX, baseline: rect.minY - 14, anchor: 0.5, in: context)
+            Self.text(Self.label(level), font: label, x: patch.midX, baseline: rect.minY - 14, anchor: 0.5, in: context)
         }
     }
 

@@ -92,8 +92,8 @@ job** by `job_settings()` in `sister_app.cpp`:
 | `toner-save-draft` | boolean | true | PJL `ECONOMODE` in Draft |
 | `toner-save-normal` | boolean | true | … in Normal |
 | `toner-save-fine` | boolean | false | … in Fine |
-| `ink-midpoint` | 1–99 | 50 | percent of black that mid-grey asks for |
-| `ink-maximum` | 1–100 | 100 | percent of black that black asks for |
+| `ink-mid-point` | 1–999 | 500 | ink level for 50 % darkness, in tenths of a percent |
+| `ink-saturation-point` | 1–1000 | 1000 | ink level for 100 % darkness, in tenths of a percent |
 
 Each comes from the job's own attribute if it sent one, else the printer's
 `xxx-default`, else the built-in default — PAPPL copies only job-supplied
@@ -118,14 +118,19 @@ calibration, its dither, and one entry in `kScreens`; keep the keywords that
 exist, since printers store them as their default.
 
 The ink curve (`InkCurve` in `halftone.h`) is the **user's preference, not
-a calibration**: x → maximum · x^g through 50 % → midpoint, composed
+a calibration**: x → saturation · x^g through 50 % → mid point, composed
 *before* the dot transfer table, so the darkness model and the screen's ink
-limit still apply on top. Its defaults are the exact identity
-(`ink_curve_lut` short-circuits them), which is what keeps an untouched
-printer byte-identical to the calibration. PAPPL can't tie the midpoint's
-range to the maximum, so a midpoint at or above the maximum can be stored;
-`drawable_ink_curve()` turns it into a straight line to the maximum, in the
-daemon and the filter alike. Never use it to fix a darkness problem: that is
+limit still apply on top. Its two points are in tenths of a percent
+(`kInkScale` = 1000), since the app's sliders move in half percents; the
+attributes got new names with that unit, `ink-mid-point` and
+`ink-saturation-point`, so that no stored value of the percent-based
+`ink-midpoint`/`ink-maximum` they replaced (never released) can be read as
+tenths. Its defaults are the exact identity (`ink_curve_lut` short-circuits
+them), which is what keeps an untouched printer byte-identical to the
+calibration. PAPPL can't tie the mid point's range to the saturation
+point, so a mid point at or above it can be stored; `drawable_ink_curve()`
+turns it into a straight line to the saturation point, in the daemon and
+the filter alike. Never use it to fix a darkness problem: that is
 the suppression length, measured on paper. The toner-save flags only choose
 what PJL says — see "ECONOMODE is not an input to the darkness model".
 
@@ -428,8 +433,8 @@ reads and writes the six settings over IPP on `127.0.0.1:8631` with its own
 small encoder (`App/Sources/SisterHL2030/Model/IPP.swift`), which PAPPL
 accepts from any local user without authentication. It also prints the ink
 calibration page (`CalibrationPage.swift`), which the user reads the ink
-levels off: a greyscale PNG it draws, a row of 1.5 cm patches at ink levels
-0 % to 100 %, sent with Print-Job. The job carries its own attributes: the
+levels off: a greyscale PNG it draws, 41 patches of 1.5 cm at ink levels
+every 2.5 % from 0 % to 100 %, in six rows of seven, sent with Print-Job. The job carries its own attributes: the
 dithering and Normal's toner saving being edited, saved or not, and the
 straight ink line (50/100) whatever the ink levels, so the defaults are left
 alone. Each patch's grey is the one the driver's laser curve turns into the
@@ -453,8 +458,9 @@ packaging script now also needs `sdgen`, `sdcassette`, `sdbundler` and
 `npm` on the `PATH`, and it rewrites the committed
 `App/Sources/SDBundlerMailbox/AppIdentity.swift` with that version.
 
-The app treats a daemon whose answer lacks `print-style-default` as too old
-for the settings rather than showing defaults it doesn't have. `swift test`
+The app treats a daemon whose answer lacks any of the six `xxx-default`
+attributes as too old for the settings, rather than showing defaults it
+doesn't have and failing to save them. `swift test`
 in `App/` starts `build/sister-printer-app` on a free port, with its state
 in a temporary directory, and round-trips all six settings through the
 app's client; it skips that suite until the driver is built with

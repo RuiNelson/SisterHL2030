@@ -41,7 +41,7 @@ struct IPPTests {
                 name: "print-style-supported",
                 values: [.string(tag: IPPTag.keyword, "pencil"), .string(tag: IPPTag.keyword, "newspaper")]
             ),
-            IPPAttribute(group: IPPTag.printerAttributes, name: "ink-maximum-supported", values: [.range(1, 100)]),
+            IPPAttribute(group: IPPTag.printerAttributes, name: "ink-saturation-point-supported", values: [.range(1, 1000)]),
             IPPAttribute(group: IPPTag.printerAttributes, name: "printer-state", values: [.enumeration(3)]),
         ])
         let decoded = try IPPMessage.decode(message.encoded())
@@ -67,23 +67,24 @@ struct IPPTests {
                 values: [.string(tag: IPPTag.keyword, "newspaper")]
             ),
             IPPAttribute(group: IPPTag.printerAttributes, name: "toner-save-fine-default", values: [.boolean(true)]),
-            IPPAttribute(group: IPPTag.printerAttributes, name: "ink-maximum-default", values: [.integer(80)]),
+            IPPAttribute(group: IPPTag.printerAttributes, name: "ink-saturation-point-default", values: [.integer(805)]),
         ])
         let settings = PrinterSettings(response: response)
         #expect(settings.style == "newspaper")
         #expect(settings.tonerSaveFine)
-        #expect(settings.inkMaximum == 80)
+        // In tenths of a percent.
+        #expect(settings.inkSaturationPoint == 80.5)
         // Absent from the response: the driver's defaults.
         #expect(settings.tonerSaveDraft == PrinterSettings.defaults.tonerSaveDraft)
-        #expect(settings.inkMidpoint == PrinterSettings.defaults.inkMidpoint)
+        #expect(settings.inkMidPoint == PrinterSettings.defaults.inkMidPoint)
     }
 
     @Test func writesEverySettingItReads() throws {
         var settings = PrinterSettings.defaults
         settings.style = "newspaper"
         settings.tonerSaveNormal = false
-        settings.inkMidpoint = 35
-        settings.inkMaximum = 90
+        settings.inkMidPoint = 35.5
+        settings.inkSaturationPoint = 90
         let echoed = IPPMessage(code: 0, requestID: 1, attributes: settings.attributes)
         #expect(PrinterSettings(response: try IPPMessage.decode(echoed.encoded())) == settings)
         #expect(Set(settings.attributes.map(\.name)) == Set(PrinterSettings.attributeNames).subtracting(["print-style-supported"]))
@@ -92,20 +93,23 @@ struct IPPTests {
     @Test func readsTheSuppliesAndLeavesOutUnknownLevels() {
         let response = IPPMessage(code: 0, requestID: 1, attributes: [
             IPPAttribute(group: IPPTag.printerAttributes, name: "marker-names", values: [
-                .string(tag: IPPTag.name, "Black toner (TN-2000)"),
+                .string(tag: IPPTag.name, "Black Toner (TN-2000)"),
                 .string(tag: IPPTag.name, "Drum (DR-2000)"),
             ]),
             IPPAttribute(group: IPPTag.printerAttributes, name: "marker-levels", values: [.integer(15), .integer(-1)]),
         ])
-        #expect(Supply.all(in: response) == [Supply(name: "Black toner (TN-2000)", level: 15)])
+        #expect(Supply.all(in: response) == [Supply(name: "Black Toner (TN-2000)", level: 15)])
     }
 
     @Test func knowsWhichInkCurvesTheDriverCanDraw() {
         var settings = PrinterSettings.defaults
         #expect(settings.isDrawable)
-        settings.inkMidpoint = settings.inkMaximum
+        settings.inkMidPoint = settings.inkSaturationPoint
         #expect(!settings.isDrawable)
-        settings.inkMidpoint = 0
+        settings.inkMidPoint = 0
         #expect(!settings.isDrawable)
+        settings.inkMidPoint = 0.5
+        settings.inkSaturationPoint = 1
+        #expect(settings.isDrawable)
     }
 }

@@ -130,7 +130,7 @@ void print_human(const sisterhl2030::PrinterStatus& st) {
   if (st.have_pagecount) {
     std::printf("Pages (device counter): %d\n", st.pagecount);
   }
-  std::printf("Black toner (TN-2000): %s",
+  std::printf("Black Toner (TN-2000): %s",
               sisterhl2030::toner_state_label(st.toner));
   if (st.toner_percent >= 0) {
     std::printf(" (%d%%)", st.toner_percent);

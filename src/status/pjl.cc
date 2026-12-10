@@ -275,7 +275,7 @@ PrinterStatus parse_pjl_status(const std::string& text) {
   return st;
 }
 
-const char* toner_description() { return "Black toner (TN-2000)"; }
+const char* toner_description() { return "Black Toner (TN-2000)"; }
 
 const char* drum_description() { return "Drum (DR-2000)"; }
 

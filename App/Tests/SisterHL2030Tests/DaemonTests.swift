@@ -26,8 +26,8 @@ struct DaemonTests {
                 tonerSaveDraft: false,
                 tonerSaveNormal: true,
                 tonerSaveFine: true,
-                inkMidpoint: 35,
-                inkMaximum: 85
+                inkMidPoint: 35.5,
+                inkSaturationPoint: 85
             )
             _ = try await client.setAttributes(wanted.attributes)
             let stored = try await client.getAttributes(PrinterSettings.attributeNames)
@@ -74,8 +74,8 @@ struct DaemonTests {
                 tonerSaveDraft: true,
                 tonerSaveNormal: false,
                 tonerSaveFine: false,
-                inkMidpoint: 35,
-                inkMaximum: 85
+                inkMidPoint: 35.5,
+                inkSaturationPoint: 85
             )
             let page = CalibrationPage(settings: draft, styleTitle: "Newspaper", driverVersion: nil, date: Date())
             _ = try await client.printJob(
@@ -97,7 +97,7 @@ struct DaemonTests {
             #expect(job.contains("ECONOMODE = OFF"), "the job's toner-save-normal didn't reach the page")
             let text = try String(contentsOf: log, encoding: .utf8)
             #expect(text.contains("Print style 'newspaper' (job)"), "the job's print-style didn't reach the page")
-            #expect(text.contains("ink curve 50% at mid-grey, 100% at black"), "the page printed with ink levels")
+            #expect(text.contains("ink mid point 50.0%, saturation point 100.0%"), "the page printed with ink levels")
 
             // The draft printed; the printer's defaults are as they were.
             let stored = try await client.getAttributes(PrinterSettings.attributeNames)

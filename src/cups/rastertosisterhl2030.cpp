@@ -329,14 +329,17 @@ int main(int argc, char* argv[]) {
   const bool toner_save_normal = option_bool(options, "toner-save-normal", true);
   const bool toner_save_fine = option_bool(options, "toner-save-fine", false);
   sisterhl2030::InkCurve ink;
-  ink.midpoint = option_int(options, "ink-midpoint", ink.midpoint);
-  ink.maximum = option_int(options, "ink-maximum", ink.maximum);
+  ink.mid_point = option_int(options, "ink-mid-point", ink.mid_point);
+  ink.saturation_point =
+      option_int(options, "ink-saturation-point", ink.saturation_point);
   if (!sisterhl2030::ink_curve_valid(ink)) {
     const sisterhl2030::InkCurve asked = ink;
     ink = sisterhl2030::drawable_ink_curve(asked);
     std::fprintf(stderr,
-                 "WARNING: ink curve %d%%/%d%% is not drawable, using %d%%/%d%%\n",
-                 asked.midpoint, asked.maximum, ink.midpoint, ink.maximum);
+                 "WARNING: ink levels %d/%d (0.1 %%) are not drawable, using "
+                 "%d/%d\n",
+                 asked.mid_point, asked.saturation_point, ink.mid_point,
+                 ink.saturation_point);
   }
   const std::vector<uint8_t> ink_lut = sisterhl2030::ink_curve_lut(ink);
 

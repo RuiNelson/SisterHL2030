@@ -545,31 +545,37 @@ int main() {
       }
       expect(identity, "the default ink curve changes nothing");
       bool shaped = true;
-      for (int maximum : {20, 60, 100}) {
-        for (int midpoint = 1; midpoint < maximum; midpoint += 7) {
-          const std::vector<uint8_t> t = ink_curve_lut(InkCurve{midpoint, maximum});
+      for (int saturation : {200, 605, 1000}) {
+        for (int mid = 5; mid < saturation; mid += 35) {
+          const std::vector<uint8_t> t = ink_curve_lut(InkCurve{mid, saturation});
           shaped = shaped && t[0] == 0 &&
-                   std::abs(t[255] - std::lround(maximum * 2.55)) <= 1 &&
-                   std::abs(t[128] - std::lround(midpoint * 2.55)) <= 2;
+                   std::abs(t[255] - std::lround(saturation * 0.255)) <= 1 &&
+                   std::abs(t[128] - std::lround(mid * 0.255)) <= 2;
           for (size_t i = 1; i < 256; ++i) {
             shaped = shaped && t[i] >= t[i - 1];
           }
         }
       }
-      expect(shaped, "every ink curve starts at 0, passes its midpoint, ends "
-                     "at its maximum and only rises");
-      expect(!sisterhl2030::ink_curve_valid(InkCurve{60, 60}) &&
-                 !sisterhl2030::ink_curve_valid(InkCurve{0, 100}) &&
-                 !sisterhl2030::ink_curve_valid(InkCurve{50, 101}) &&
-                 ink_curve_lut(InkCurve{70, 40}) == untouched,
-             "a midpoint not below the maximum is refused, as the identity");
-      const InkCurve line = sisterhl2030::drawable_ink_curve(InkCurve{70, 40});
-      expect(line.maximum == 40 && line.midpoint == 20 &&
-                 sisterhl2030::drawable_ink_curve(InkCurve{30, 80}).midpoint == 30 &&
-                 sisterhl2030::drawable_ink_curve(InkCurve{5, 1}).maximum ==
-                     sisterhl2030::kInkMaximumDefault,
-             "an undrawable curve becomes a straight line to its maximum");
-      const std::vector<uint8_t> darker = ink_curve_lut(InkCurve{30, 80});
+      expect(shaped, "every ink curve starts at 0, passes its mid point, ends "
+                     "at its saturation point and only rises");
+      expect(ink_curve_lut(InkCurve{505, 1000})[128] > untouched[128],
+             "half a percent more mid point asks for more ink at mid-grey");
+      expect(!sisterhl2030::ink_curve_valid(InkCurve{600, 600}) &&
+                 !sisterhl2030::ink_curve_valid(InkCurve{0, 1000}) &&
+                 !sisterhl2030::ink_curve_valid(InkCurve{500, 1001}) &&
+                 ink_curve_lut(InkCurve{700, 400}) == untouched,
+             "a mid point not below the saturation point is refused, as the "
+             "identity");
+      const InkCurve line = sisterhl2030::drawable_ink_curve(InkCurve{700, 400});
+      expect(line.saturation_point == 400 && line.mid_point == 200 &&
+                 sisterhl2030::drawable_ink_curve(InkCurve{300, 800}).mid_point ==
+                     300 &&
+                 sisterhl2030::drawable_ink_curve(InkCurve{5, 1})
+                         .saturation_point ==
+                     sisterhl2030::kInkSaturationPointDefault,
+             "an undrawable curve becomes a straight line to its saturation "
+             "point");
+      const std::vector<uint8_t> darker = ink_curve_lut(InkCurve{300, 800});
       const std::vector<uint8_t> transfer = dot_transfer_lut(engine_transfer(
           sisterhl2030::kAtkinsonScreen, sisterhl2030::device_grid(600)));
       const std::vector<uint8_t> both =

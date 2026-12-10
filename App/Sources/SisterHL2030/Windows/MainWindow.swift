@@ -155,9 +155,10 @@ final class MainWindow: Window {
             let response = try await client.getAttributes(PrinterSettings.attributeNames + Supply.attributeNames)
             driver.daemonRunning = true
             driver.printerRegistered = true
-            // A driver from before the settings answers without them: showing the defaults would claim settings
-            // it doesn't have, such as Atkinson for a Newspaper-style build.
-            driver.settingsSupported = response.values("print-style-default") != nil
+            // A driver from before the settings, or before one of them, answers without them: showing the defaults
+            // would claim settings it doesn't have, such as Atkinson for a Newspaper-style build, and saving would
+            // fail. So all of them, or none.
+            driver.settingsSupported = PrinterSettings.attributeNames.allSatisfy { response.values($0) != nil }
             settings = driver.settingsSupported ? PrinterSettings(response: response) : nil
             styles = PrinterSettings.styles(in: response)
             supplies = Supply.all(in: response)

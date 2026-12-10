@@ -340,36 +340,38 @@ def check_settings(work, ipp_port):
               "the Fine job", file=sys.stderr)
         failures += 1
 
-    # The ink curve: a lower maximum paints less of the page black.
+    # The ink levels, in tenths of a percent: a lower saturation point paints
+    # less of the page black.
     baseline, _ = submit("print-quality=4")
-    lighter, _ = submit("print-quality=4", "ink-midpoint=20", "ink-maximum=40")
+    lighter, _ = submit("print-quality=4", "ink-mid-point=200",
+                        "ink-saturation-point=400")
     (work / "baseline.prn").write_bytes(baseline)
     (work / "lighter.prn").write_bytes(lighter)
     full = black_pixels(work / "baseline.prn", work)
     less = black_pixels(work / "lighter.prn", work)
     if not less < 0.8 * full:
-        print(f"FAIL: settings: ink-maximum=40 painted {less} black pixels "
+        print(f"FAIL: settings: ink-saturation-point=400 painted {less} black pixels "
               f"against {full} at the default", file=sys.stderr)
         failures += 1
 
-    # A midpoint at or above the maximum cannot be drawn: the driver says so
-    # and draws a straight line to the maximum instead.
+    # A mid point at or above the saturation point cannot be drawn: the
+    # driver says so and draws a straight line to the saturation point.
     subprocess.check_call(
-        [str(APP), "modify", "-u", uri, "-o", "ink-midpoint-default=70",
-         "-o", "ink-maximum-default=40"],
+        [str(APP), "modify", "-u", uri, "-o", "ink-mid-point-default=700",
+         "-o", "ink-saturation-point-default=400"],
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     mark = log.stat().st_size
     submit("print-quality=4")
     tail = log.read_text(errors="replace")[mark:]
-    if "Ink curve 70%/40% is not drawable" not in tail or \
-            "using 20%/40%" not in tail:
+    if "Ink levels 70.0%/40.0% are not drawable" not in tail or \
+            "using 20.0%/40.0%" not in tail:
         print("FAIL: settings: an undrawable ink curve was not replaced by a "
               "straight line", file=sys.stderr)
         failures += 1
 
     if failures == 0:
         print(f"ok settings: toner save per mode, per job and as a default; "
-              f"ink-maximum=40 painted {less} of {full} black pixels; an "
+              f"ink-saturation-point=400 painted {less} of {full} black pixels; an "
               f"undrawable curve became a line")
     return failures
 

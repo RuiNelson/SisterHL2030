@@ -5,7 +5,7 @@
 /// The HL-2030's toner sensor only knows OK, low and empty, which the driver reports as 100, 15 and 0; the drum is
 /// its rated life left, in percent.
 struct Supply: Codable, Equatable, Sendable {
-    /// Its name, such as "Black toner (TN-2000)".
+    /// Its name, such as "Black Toner (TN-2000)".
     let name: String
     /// How much is left, from 0 to 100.
     let level: Int

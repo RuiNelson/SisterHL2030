@@ -309,34 +309,37 @@ void apply_transfer(uint8_t* toner, size_t n, const std::vector<uint8_t>& lut);
 // The user's ink curve
 // ---------------------------------------------------------------------------
 //
-// A preference, not a calibration: how much toner the person printing wants
-// mid-grey and black to ask for. It reshapes the requested coverage BEFORE
-// the dot transfer table above, so the calibrated model still decides how
-// that coverage is laid down -- and still applies the screen's ink limit on
-// top. Zero always stays zero; 50 % asks for `midpoint` and 100 % for
-// `maximum`, both in percent, through x -> maximum * x^g, with g chosen so
-// that 0.5 lands on the midpoint. One power curve is monotonic for every
-// midpoint between 0 and the maximum, so no setting can invert a gradient.
+// A preference, not a calibration: the ink level the person printing wants
+// for each darkness. It reshapes the requested coverage BEFORE the dot
+// transfer table above, so the calibrated model still decides how that
+// coverage is laid down -- and still applies the screen's ink limit on top.
+// No darkness always gets no ink; 50 % darkness asks for `mid_point` and
+// 100 % for `saturation_point`, both in tenths of a percent (0 to
+// kInkScale), through x -> saturation * x^g, with g chosen so that 0.5 lands
+// on the mid point. One power curve is monotonic for every mid point between
+// 0 and the saturation point, so no setting can invert a gradient.
 //
-// The defaults, 50 and 100, are the identity, which is what keeps a printer
-// nobody has adjusted printing exactly the calibrated output. This is not a
-// place to correct the darkness model: that is `kAtkinsonSuppressionUm` and
-// friends, measured on paper.
-inline constexpr int kInkMidpointDefault = 50;
-inline constexpr int kInkMaximumDefault = 100;
+// The defaults, 50 % and 100 %, are the identity, which is what keeps a
+// printer nobody has adjusted printing exactly the calibrated output. This is
+// not a place to correct the darkness model: that is `kAtkinsonSuppressionUm`
+// and friends, measured on paper.
+inline constexpr int kInkScale = 1000;  // 100 %, in tenths of a percent
+inline constexpr int kInkMidPointDefault = 500;
+inline constexpr int kInkSaturationPointDefault = 1000;
 
 struct InkCurve {
-  int midpoint = kInkMidpointDefault;  // percent of black that 50 % asks for
-  int maximum = kInkMaximumDefault;    // percent of black that 100 % asks for
+  int mid_point = kInkMidPointDefault;  // ink for 50 % darkness, in 0.1 %
+  int saturation_point = kInkSaturationPointDefault;  // for 100 %, in 0.1 %
 };
 
-// Whether `curve` can be drawn: 1 <= maximum <= 100 and 0 < midpoint < maximum.
+// Whether `curve` can be drawn: 1 <= saturation_point <= kInkScale and
+// 0 < mid_point < saturation_point.
 bool ink_curve_valid(const InkCurve& curve);
 
 // What to print with when `curve` is not drawable, which the web UI and
 // `modify` can store, since PAPPL cannot tie one setting's range to another:
-// keep the maximum the user asked for, clamped to 1..100, and draw a straight
-// line up to it. A drawable curve comes back unchanged.
+// keep the saturation point the user asked for, clamped to 1..kInkScale, and
+// draw a straight line up to it. A drawable curve comes back unchanged.
 InkCurve drawable_ink_curve(const InkCurve& curve);
 
 // The 256-entry table for `curve`, exactly the identity at the defaults.

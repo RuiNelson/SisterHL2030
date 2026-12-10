@@ -30,7 +30,14 @@ const samples: Record<string, string> = Object.fromEntries(
 const titles: Record<string, string> = Object.fromEntries(styleCatalogue.map((entry) => [entry.style, entry.title]))
 
 /** The driver's own ink curve, a straight line: what Reset goes back to. */
-const inkDefaults = { inkMidpoint: 50, inkMaximum: 100 }
+const inkDefaults = { inkMidPoint: 50, inkSaturationPoint: 100 }
+
+/** The ink sliders' resolution, in percent. The driver keeps tenths; the sliders move in halves. */
+const inkStep = 0.5
+/** A value on the ink sliders' steps. */
+const toInkStep = (value: number) => Math.round(value / inkStep) * inkStep
+/** An ink level as people read it, always to a tenth: "50.0 %", "52.5 %". */
+const inkLabel = (value: number) => `${value.toFixed(1)} %`
 
 /** The sections of the sidebar. */
 type Section = 'status' | 'style' | 'toner' | 'ink'
@@ -448,10 +455,29 @@ function Ink({
   canPrint: boolean
   onPrint: () => void
 }) {
-  // The midpoint has to stay below the maximum: moving the maximum under it carries it down.
-  const setMaximum = (inkMaximum: number) =>
-    change({ inkMaximum, inkMidpoint: Math.min(settings.inkMidpoint, Math.max(1, inkMaximum - 1)) })
-  const isDefault = settings.inkMidpoint === inkDefaults.inkMidpoint && settings.inkMaximum === inkDefaults.inkMaximum
+  const mid = settings.inkMidPoint
+  const saturation = settings.inkSaturationPoint
+  // The mid point as a share of the saturation point, which moving the saturation point keeps: 50 % of 100 % is 40 %
+  // of 80 %. Held apart from the values, which are rounded to the step, so that dragging the saturation point back and
+  // forth doesn't wear it away.
+  const share = useRef(mid / saturation)
+  const lastSet = useRef<{ mid: number; saturation: number } | undefined>(undefined)
+  useEffect(() => {
+    // A pair from elsewhere, such as Revert, Reset or the printer: start again from it.
+    if (lastSet.current?.mid !== mid || lastSet.current?.saturation !== saturation) share.current = mid / saturation
+  }, [mid, saturation])
+  const set = (inkMidPoint: number, inkSaturationPoint: number) => {
+    lastSet.current = { mid: inkMidPoint, saturation: inkSaturationPoint }
+    change({ inkMidPoint, inkSaturationPoint })
+  }
+  const setMidPoint = (value: number) => {
+    share.current = value / saturation
+    set(value, saturation)
+  }
+  // The mid point follows in proportion, and stays a step above 0 and a step below the saturation point.
+  const setSaturationPoint = (value: number) =>
+    set(Math.min(Math.max(toInkStep(share.current * value), inkStep), value - inkStep), value)
+  const isDefault = mid === inkDefaults.inkMidPoint && saturation === inkDefaults.inkSaturationPoint
 
   return (
     <section>
@@ -461,14 +487,20 @@ function Ink({
         <div className="sliders">
           <Slider
             label="Mid Point"
-            min={1}
-            max={Math.max(1, settings.inkMaximum - 1)}
-            value={settings.inkMidpoint}
-            onChange={(inkMidpoint) => change({ inkMidpoint })}
+            min={inkStep}
+            max={Math.max(inkStep, saturation - inkStep)}
+            value={mid}
+            onChange={setMidPoint}
           />
-          <Slider label="Saturation Point" min={2} max={100} value={settings.inkMaximum} onChange={setMaximum} />
+          <Slider
+            label="Saturation Point"
+            min={2 * inkStep}
+            max={100}
+            value={saturation}
+            onChange={setSaturationPoint}
+          />
         </div>
-        <Curve midpoint={settings.inkMidpoint} maximum={settings.inkMaximum} />
+        <Curve midpoint={mid} maximum={saturation} />
       </div>
       <div className="ink-actions">
         <button type="button" className="soho-btn" disabled={isDefault} onClick={() => change(inkDefaults)}>
@@ -483,7 +515,7 @@ function Ink({
   )
 }
 
-/** A continuous slider, as the design system draws it, holding whole percentages. */
+/** A continuous slider, as the design system draws it, holding percentages in the ink step. */
 function Slider({
   label,
   min,
@@ -502,7 +534,7 @@ function Slider({
     <label className="soho-slider">
       <span className="soho-slider__head">
         <span className="soho-slider__label">{label}</span>
-        <output className="soho-slider__value">{value} %</output>
+        <output className="soho-slider__value">{inkLabel(value)}</output>
       </span>
       <input
         className="soho-slider__input"
@@ -512,7 +544,7 @@ function Slider({
         step="any"
         value={value}
         style={{ '--fill': `${fill}%` } as CSSProperties}
-        onChange={(e) => onChange(Math.round(Number(e.target.value)))}
+        onChange={(e) => onChange(toInkStep(Number(e.target.value)))}
       />
     </label>
   )
@@ -530,7 +562,7 @@ const plotY = (percent: number) => plot.top + plot.side - (percent / 100) * plot
  * its two points, the mid point and the saturation point, which the sliders move.
  */
 function Curve({ midpoint, maximum }: { midpoint: number; maximum: number }) {
-  const gamma = Math.log2(maximum / Math.max(1, Math.min(midpoint, maximum - 1)))
+  const gamma = Math.log2(maximum / Math.max(inkStep, Math.min(midpoint, maximum - inkStep)))
   const points = Array.from({ length: 41 }, (_, i) => {
     const x = (i / 40) * 100
     const y = maximum * Math.pow(x / 100, gamma)
@@ -547,7 +579,7 @@ function Curve({ midpoint, maximum }: { midpoint: number; maximum: number }) {
         height={height}
         viewBox={`0 0 ${width} ${height}`}
         role="img"
-        aria-label={`Mid point ${midpoint} % ink, saturation point ${maximum} % ink`}
+        aria-label={`Mid point ${inkLabel(midpoint)} ink, saturation point ${inkLabel(maximum)} ink`}
       >
         <defs>
           <marker

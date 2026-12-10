@@ -69,8 +69,8 @@ constexpr const char* kTonerSaveNormal = "toner-save-normal";
 constexpr const char* kTonerSaveFine = "toner-save-fine";
 // The user's ink curve, in percent: what mid-grey and black ask for. See
 // "The user's ink curve" in encoder/halftone.h.
-constexpr const char* kInkMidpoint = "ink-midpoint";
-constexpr const char* kInkMaximum = "ink-maximum";
+constexpr const char* kInkMidPoint = "ink-mid-point";
+constexpr const char* kInkSaturationPoint = "ink-saturation-point";
 
 // Labels for the web UI. PAPPL looks a vendor attribute up by its own name,
 // and each value as "name.value"; without these the page shows the raw
@@ -87,8 +87,8 @@ std::string web_strings() {
       "\"toner-save-draft\" = \"Toner save in Draft\";\n"
       "\"toner-save-normal\" = \"Toner save in Normal\";\n"
       "\"toner-save-fine\" = \"Toner save in Fine\";\n"
-      "\"ink-midpoint\" = \"Ink at mid-grey (%)\";\n"
-      "\"ink-maximum\" = \"Ink at black (%)\";\n";
+      "\"ink-mid-point\" = \"Ink mid point (0.1 %)\";\n"
+      "\"ink-saturation-point\" = \"Ink saturation point (0.1 %)\";\n";
   return strings;
 }
 
@@ -388,27 +388,34 @@ JobSettings job_settings(pappl_job_t* job, const pappl_pr_options_t* options) {
   settings.toner_save_fine =
       setting_bool(options, attrs, kTonerSaveFine, kTonerSaveFineDefault);
 
-  settings.ink.midpoint = setting_int(options, attrs, kInkMidpoint,
-                                      sisterhl2030::kInkMidpointDefault);
-  settings.ink.maximum = setting_int(options, attrs, kInkMaximum,
-                                     sisterhl2030::kInkMaximumDefault);
+  settings.ink.mid_point = setting_int(options, attrs, kInkMidPoint,
+                                       sisterhl2030::kInkMidPointDefault);
+  settings.ink.saturation_point =
+      setting_int(options, attrs, kInkSaturationPoint,
+                  sisterhl2030::kInkSaturationPointDefault);
   if (!sisterhl2030::ink_curve_valid(settings.ink)) {
     // The app never sends this, but the web UI and `modify` can.
     const sisterhl2030::InkCurve asked = settings.ink;
     settings.ink = sisterhl2030::drawable_ink_curve(asked);
     papplLogJob(job, PAPPL_LOGLEVEL_WARN,
-                "Ink curve %d%%/%d%% is not drawable (the midpoint must be "
-                "above 0 and below the maximum); using %d%%/%d%%.",
-                asked.midpoint, asked.maximum, settings.ink.midpoint,
-                settings.ink.maximum);
+                "Ink levels %d.%d%%/%d.%d%% are not drawable (the mid point "
+                "must be above 0 and below the saturation point); using "
+                "%d.%d%%/%d.%d%%.",
+                asked.mid_point / 10, asked.mid_point % 10,
+                asked.saturation_point / 10, asked.saturation_point % 10,
+                settings.ink.mid_point / 10, settings.ink.mid_point % 10,
+                settings.ink.saturation_point / 10,
+                settings.ink.saturation_point % 10);
   }
   papplLogJob(job, PAPPL_LOGLEVEL_INFO,
-              "Toner save draft/normal/fine: %s/%s/%s; ink curve %d%% at "
-              "mid-grey, %d%% at black.",
+              "Toner save draft/normal/fine: %s/%s/%s; ink mid point %d.%d%%, "
+              "saturation point %d.%d%%.",
               settings.toner_save_draft ? "on" : "off",
               settings.toner_save_normal ? "on" : "off",
-              settings.toner_save_fine ? "on" : "off", settings.ink.midpoint,
-              settings.ink.maximum);
+              settings.toner_save_fine ? "on" : "off",
+              settings.ink.mid_point / 10, settings.ink.mid_point % 10,
+              settings.ink.saturation_point / 10,
+              settings.ink.saturation_point % 10);
   ippDelete(attrs);
   return settings;
 }
@@ -1025,8 +1032,8 @@ bool driver_cb(pappl_system_t* system, const char* driver_name,
   driver_data->vendor[1] = kTonerSaveDraft;
   driver_data->vendor[2] = kTonerSaveNormal;
   driver_data->vendor[3] = kTonerSaveFine;
-  driver_data->vendor[4] = kInkMidpoint;
-  driver_data->vendor[5] = kInkMaximum;
+  driver_data->vendor[4] = kInkMidPoint;
+  driver_data->vendor[5] = kInkSaturationPoint;
   const char* styles[sizeof(sisterhl2030::kScreens) /
                      sizeof(sisterhl2030::kScreens[0])];
   for (size_t i = 0; i < sizeof(styles) / sizeof(styles[0]); ++i) {
@@ -1053,14 +1060,17 @@ bool driver_cb(pappl_system_t* system, const char* driver_name,
     ippAddBoolean(*driver_attrs, IPP_TAG_PRINTER, (name + "-default").c_str(),
                   setting.value ? 1 : 0);
   }
-  // The midpoint's range cannot depend on the maximum here; job_settings
-  // catches a midpoint at or above it.
-  ippAddRange(*driver_attrs, IPP_TAG_PRINTER, "ink-midpoint-supported", 1, 99);
+  // Ink levels in tenths of a percent. The mid point's range cannot depend on
+  // the saturation point here; job_settings catches one at or above it.
+  ippAddRange(*driver_attrs, IPP_TAG_PRINTER, "ink-mid-point-supported", 1,
+              sisterhl2030::kInkScale - 1);
   ippAddInteger(*driver_attrs, IPP_TAG_PRINTER, IPP_TAG_INTEGER,
-                "ink-midpoint-default", sisterhl2030::kInkMidpointDefault);
-  ippAddRange(*driver_attrs, IPP_TAG_PRINTER, "ink-maximum-supported", 1, 100);
+                "ink-mid-point-default", sisterhl2030::kInkMidPointDefault);
+  ippAddRange(*driver_attrs, IPP_TAG_PRINTER, "ink-saturation-point-supported",
+              1, sisterhl2030::kInkScale);
   ippAddInteger(*driver_attrs, IPP_TAG_PRINTER, IPP_TAG_INTEGER,
-                "ink-maximum-default", sisterhl2030::kInkMaximumDefault);
+                "ink-saturation-point-default",
+                sisterhl2030::kInkSaturationPointDefault);
 
   return true;
 }
