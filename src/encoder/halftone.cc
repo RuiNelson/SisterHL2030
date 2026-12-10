@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <map>
 #include <memory>
 #include <utility>
@@ -424,6 +425,14 @@ float paper_coverage(const DotTransfer& dt, float nominal) {
   const std::vector<uint8_t>& screen = screen_response(dt.clustered, dt.cell);
   const int level = static_cast<int>(std::lround(c * 255.0f));
   return printed_coverage(dt, screen[static_cast<size_t>(level)] / 255.0f);
+}
+
+const ScreenCalibration* screen_for_style(const char* style) {
+  if (!style) return nullptr;
+  for (const ScreenCalibration* screen : kScreens) {
+    if (std::strcmp(style, screen->style) == 0) return screen;
+  }
+  return nullptr;
 }
 
 float ink_limit(const ScreenCalibration& screen, const DeviceGrid& grid) {

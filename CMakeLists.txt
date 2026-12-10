@@ -73,18 +73,15 @@ target_compile_options(sisterhl2030_encoder PRIVATE
 )
 sister_compile_small(sisterhl2030_encoder)
 
-# Which screen sister-printer-app and rastertosisterhl2030 actually print
-# with. AM45 is still unverified on hardware (see halftone.h); ATKINSON stays
-# the default so a plain configure never changes shipping output.
-set(SISTER_HALFTONE_SCREEN "ATKINSON" CACHE STRING
-    "Production halftone screen: ATKINSON or AM45")
-set_property(CACHE SISTER_HALFTONE_SCREEN PROPERTY STRINGS ATKINSON AM45)
-if(NOT SISTER_HALFTONE_SCREEN MATCHES "^(ATKINSON|AM45)$")
-  message(FATAL_ERROR
-    "SISTER_HALFTONE_SCREEN must be ATKINSON or AM45, got '${SISTER_HALFTONE_SCREEN}'")
-endif()
-if(SISTER_HALFTONE_SCREEN STREQUAL "AM45")
-  target_compile_definitions(sisterhl2030_encoder PUBLIC SISTERHL2030_HALFTONE_AM45=1)
+# The halftone screen is no longer a build option: both are compiled in, and
+# sister-printer-app picks one per job from its print-style attribute (see
+# kScreens in src/encoder/halftone.h). Drop the old cache entry so an existing
+# build tree says so once instead of silently ignoring it.
+if(DEFINED CACHE{SISTER_HALFTONE_SCREEN})
+  message(WARNING
+    "SISTER_HALFTONE_SCREEN is gone: one build prints both styles, chosen per "
+    "job by print-style (pencil or newspaper). Removing it from the cache.")
+  unset(SISTER_HALFTONE_SCREEN CACHE)
 endif()
 
 add_executable(sister-rawtobr src/tools/rawtobr.cpp)
@@ -155,7 +152,7 @@ if(SISTER_WITH_PAPPL)
   # the next cmake run rebuilds libpappl instead of reusing a fat/AppKit build.
   # The architecture is part of the value, so re-pointing a build tree at the
   # other one rebuilds it too.
-  set(PAPPL_STAMP_VALUE "text-8-${PAPPL_ARCH}-macos${CMAKE_OSX_DEPLOYMENT_TARGET}")
+  set(PAPPL_STAMP_VALUE "text-9-${PAPPL_ARCH}-macos${CMAKE_OSX_DEPLOYMENT_TARGET}")
   set(PAPPL_STAMP ${PAPPL_PREFIX}/.sister-pappl-stamp)
 
   set(_pappl_stamp_now "")

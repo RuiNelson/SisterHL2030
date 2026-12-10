@@ -518,8 +518,21 @@ int main() {
                  sisterhl2030::kAtkinsonScreen,
                  sisterhl2030::device_grid(600)))[128] != 128,
              "and Atkinson does not, so the two really are separate");
-      expect(sisterhl2030::active_screen().name != nullptr,
-             "the build knows which screen it prints with");
+      // print-style is chosen per job, so every keyword the printer
+      // application advertises must find its own screen, and nothing else
+      // may find one -- an unknown or missing value falls back to the default.
+      expect(sisterhl2030::screen_for_style("pencil") ==
+                 &sisterhl2030::kAtkinsonScreen,
+             "print-style=pencil prints with Atkinson");
+      expect(sisterhl2030::screen_for_style("newspaper") ==
+                 &sisterhl2030::kAm45Screen,
+             "print-style=newspaper prints with AM45");
+      expect(sisterhl2030::screen_for_style("Pencil") == nullptr &&
+                 sisterhl2030::screen_for_style("") == nullptr &&
+                 sisterhl2030::screen_for_style(nullptr) == nullptr,
+             "anything else names no screen");
+      expect(&sisterhl2030::kDefaultScreen == &sisterhl2030::kAtkinsonScreen,
+             "a printer with no stored style keeps printing Pencil style");
 
       // ECONOMODE is the printer's business, not the halftone's: it must not
       // reach the darkness model at all. DotTransfer no longer has a term for

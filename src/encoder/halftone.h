@@ -314,7 +314,7 @@ void apply_transfer(uint8_t* toner, size_t n, const std::vector<uint8_t>& lut);
 // one must never move the other: editing the Atkinson numbers below cannot
 // change a single bit of AM45 output, and the reverse.
 
-// Atkinson (dispersed / FM), the "Pencil style" build.
+// Atkinson (dispersed / FM): "Pencil style", `print-style=pencil`.
 //
 // `kAtkinsonSuppressionUm` is MEASURED, from a Normal-quality print of
 // test_fixtures/calibration.pdf on the HL-2030: the 11 % patch laid 23 % of
@@ -354,7 +354,8 @@ constexpr bool kAtkinsonLinearize = true;
 constexpr float kAtkinsonMaxTonerDraftNormal = 0.80f;
 constexpr float kAtkinsonMaxTonerFine = 0.90f;
 
-// AM45 (clustered dot at 45 degrees), the "Newspaper style" build.
+// AM45 (clustered dot at 45 degrees): "Newspaper style",
+// `print-style=newspaper`.
 //
 // Calibrated the only way that really counts, by looking at prints: this
 // screen was judged right as it is, so it asks for no correction at all and
@@ -384,10 +385,13 @@ struct ScreenCalibration {
   // `DotTransfer::max_toner` and `ink_limit()`.
   float max_toner_draft_normal;
   float max_toner_fine;
-  const char* name;  // "Atkinson" or "AM45", for logs
+  const char* name;   // "Atkinson" or "AM45", for logs
+  const char* style;  // its `print-style` keyword: "pencil" or "newspaper"
 };
 
-constexpr ScreenCalibration kAtkinsonScreen = {
+// `inline`, so every file shares one object rather than a copy each:
+// screen_for_style() hands back a pointer, and callers compare against these.
+inline constexpr ScreenCalibration kAtkinsonScreen = {
     false,
     0,
     kAtkinsonSuppressionUm,
@@ -395,8 +399,9 @@ constexpr ScreenCalibration kAtkinsonScreen = {
     kAtkinsonLinearize,
     kAtkinsonMaxTonerDraftNormal,
     kAtkinsonMaxTonerFine,
-    "Atkinson"};
-constexpr ScreenCalibration kAm45Screen = {
+    "Atkinson",
+    "pencil"};
+inline constexpr ScreenCalibration kAm45Screen = {
     true,
     kAm45Cell,
     kAm45SuppressionUm,
@@ -404,18 +409,23 @@ constexpr ScreenCalibration kAm45Screen = {
     kAm45Linearize,
     kAm45MaxTonerDraftNormal,
     kAm45MaxTonerFine,
-    "AM45"};
+    "AM45",
+    "newspaper"};
 
-// Whichever screen this build prints with, chosen by SISTER_HALFTONE_SCREEN
-// at configure time. Constexpr, so the branch on `.clustered` at a call site
-// folds away and only one screen is actually reachable in the binary.
-constexpr ScreenCalibration active_screen() {
-#if defined(SISTERHL2030_HALFTONE_AM45)
-  return kAm45Screen;
-#else
-  return kAtkinsonScreen;
-#endif
-}
+// Every screen a job can print with, in the order the printer application
+// advertises them. Both are always compiled in: the choice is made per job,
+// from the `print-style` attribute (the job's own, else the printer's
+// default), so one binary -- and one installer -- serves either style.
+inline constexpr const ScreenCalibration* kScreens[] = {&kAtkinsonScreen,
+                                                        &kAm45Screen};
+
+// Pencil style: what every install printed with before the choice existed,
+// and what a printer with no stored preference still prints with.
+inline constexpr const ScreenCalibration& kDefaultScreen = kAtkinsonScreen;
+
+// The screen a `print-style` keyword names, or nullptr for anything else,
+// null included. Callers fall back to kDefaultScreen.
+const ScreenCalibration* screen_for_style(const char* style);
 
 // This screen's ink limit for the mode that `grid` belongs to. Fine is the
 // 1200x600 grid -- the only one with non-square pixels, because it is the only

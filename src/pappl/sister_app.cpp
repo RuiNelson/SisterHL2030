@@ -50,9 +50,24 @@ constexpr const char* kDnsSdName = "Brother HL-2030";
 // empty one the macOS Supply Levels panel stays empty until the first real
 // print. Submitting this costs no paper.
 constexpr const char* kStatusJobName = ".sister-status";
-// The screen this build prints with, and the darkness numbers calibrated for
-// it. Constexpr, so the other screen folds out of the binary.
-constexpr sisterhl2030::ScreenCalibration kScreen = sisterhl2030::active_screen();
+// Which halftone screen a job prints with: "pencil" (Atkinson) or
+// "newspaper" (AM45), the keywords in sisterhl2030::kScreens. A PAPPL vendor
+// attribute, so PAPPL does the rest: it advertises print-style-supported and
+// -default, keeps the default in its state file across restarts, puts it on
+// the Printing Defaults page of the web UI, and accepts it from
+// Set-Printer-Attributes (`sister-printer-app modify -o print-style=...`) and
+// as a job attribute. rstartjob reads it afresh for every job.
+constexpr const char* kPrintStyle = "print-style";
+constexpr const char* kPrintStyleDefault = "print-style-default";
+
+// Labels for the web UI. PAPPL looks a vendor attribute up by its own name,
+// and each value as "name.value"; without these the page shows the raw
+// "print-style". Only English: it is the one language PAPPL itself ships, so
+// a browser asking for anything else gets English keys throughout anyway.
+constexpr const char* kStrings =
+    "\"print-style\" = \"Print style\";\n"
+    "\"print-style.pencil\" = \"Pencil (soft, scattered dots)\";\n"
+    "\"print-style.newspaper\" = \"Newspaper (crisp dot grid)\";\n";
 
 // How long one status transaction may hold the USB device. It runs between
 // jobs -- the print dialog asks for printer attributes immediately before it
@@ -69,6 +84,8 @@ struct JobState {
   bool failed = false;
   FILE* stream = nullptr;    // funopen(3) wrapper around the PAPPL device
   std::unique_ptr<sisterhl2030::Job> job;
+  // The halftone screen, settled once per job in rstartjob.
+  const sisterhl2030::ScreenCalibration* screen = &sisterhl2030::kDefaultScreen;
   sisterhl2030::PageParams params;
   std::vector<uint8_t> toner;  // width*height, 0 = paper white, 255 = black
   unsigned width = 0;
@@ -261,11 +278,52 @@ bool printfile(pappl_job_t* job, pappl_pr_options_t* options,
   return ok;
 }
 
+// The screen this job prints with: the job's own print-style if it sent one,
+// else the printer's print-style-default, else Pencil. Read per job, never
+// cached, so a default changed in the web UI or with `modify` applies to the
+// very next job without restarting anything. PAPPL only copies an attribute
+// into `options->vendor` when the job itself carried it -- it does not fill
+// in the default the way it does for its standard attributes -- hence the
+// second lookup.
+const sisterhl2030::ScreenCalibration* job_screen(pappl_job_t* job,
+                                                  const pappl_pr_options_t* options) {
+  const char* from = "job";
+  std::string style;
+  if (const char* value =
+          cupsGetOption(kPrintStyle, options->num_vendor, options->vendor)) {
+    style = value;
+  } else {
+    from = "printer default";
+    ipp_t* attrs = papplPrinterGetDriverAttributes(papplJobGetPrinter(job));
+    if (const char* value = ippGetString(
+            ippFindAttribute(attrs, kPrintStyleDefault, IPP_TAG_ZERO), 0,
+            nullptr)) {
+      style = value;
+    }
+    ippDelete(attrs);
+  }
+
+  const sisterhl2030::ScreenCalibration* screen =
+      sisterhl2030::screen_for_style(style.c_str());
+  if (!screen) {
+    screen = &sisterhl2030::kDefaultScreen;
+    if (!style.empty()) {
+      papplLogJob(job, PAPPL_LOGLEVEL_WARN,
+                  "Unknown print-style '%s' (%s); using '%s'.", style.c_str(),
+                  from, screen->style);
+      return screen;
+    }
+    from = "built-in default";
+  }
+  papplLogJob(job, PAPPL_LOGLEVEL_INFO, "Print style '%s' (%s): %s screen.",
+              screen->style, from, screen->name);
+  return screen;
+}
+
 // PAPPL: job is starting. Allocates JobState and opens the encoder stream.
 // A job named kStatusJobName prints nothing.
 bool rstartjob(pappl_job_t* job, pappl_pr_options_t* options,
                pappl_device_t* device) {
-  (void)options;
   auto* state = new JobState();
 
   const char* name = papplJobGetName(job);
@@ -277,6 +335,7 @@ bool rstartjob(pappl_job_t* job, pappl_pr_options_t* options,
     return true;
   }
 
+  state->screen = job_screen(job, options);
   state->stream = funopen(device, nullptr, device_write, nullptr, nullptr);
   if (!state->stream) {
     papplLogJob(job, PAPPL_LOGLEVEL_ERROR, "Unable to open the device stream.");
@@ -405,14 +464,15 @@ bool rendpage(pappl_job_t* job, pappl_pr_options_t* options,
   // physical erosion length per screen drives every mode, and ECONOMODE is no
   // part of it. See "Engine dot transfer" and "Per-screen calibration" in
   // encoder/halftone.h.
+  const sisterhl2030::ScreenCalibration& screen = *state->screen;
   const sisterhl2030::DotTransfer dt =
-      sisterhl2030::engine_transfer(kScreen, grid);
+      sisterhl2030::engine_transfer(screen, grid);
   const std::vector<uint8_t> transfer = sisterhl2030::dot_transfer_lut(dt);
   papplLogJob(job, PAPPL_LOGLEVEL_INFO,
               "%s dot transfer at %dx%d dpi, contrast gain %d/100, "
               "density %d/100, ink limit %d%%: 25%%/50%%/75%% coverage asks "
               "for %d/%d/%d of 255.",
-              kScreen.name, grid.dpi_x, grid.dpi_y,
+              screen.name, grid.dpi_x, grid.dpi_y,
               static_cast<int>(std::lround(sisterhl2030::contrast_gain(dt) * 100.0f)),
               static_cast<int>(std::lround(dt.density * 100.0f)),
               static_cast<int>(std::lround(dt.max_toner * 100.0f)),
@@ -432,7 +492,7 @@ bool rendpage(pappl_job_t* job, pappl_pr_options_t* options,
               "Page %ux%u: %u of %u samples are mid-tone (%s via %s).", width,
               height, static_cast<unsigned>(midtones),
               static_cast<unsigned>(state->toner.size()),
-              midtones ? "dithering" : "already 1-bit", kScreen.name);
+              midtones ? "dithering" : "already 1-bit", screen.name);
   // Against the raster PAPPL announced, not `height`: by here the page has
   // been put on the device grid and cropped to the imageable box, so neither
   // number is the count of rows the client was meant to send.
@@ -440,9 +500,9 @@ bool rendpage(pappl_job_t* job, pappl_pr_options_t* options,
               "Received %u of %u raster lines.", state->lines_seen,
               state->height);
 
-  if (kScreen.clustered) {
+  if (screen.clustered) {
     sisterhl2030::clustered_dot_45(state->toner.data(), width, height,
-                                   kScreen.cell);
+                                   screen.cell);
   } else {
     sisterhl2030::atkinson(state->toner.data(), width, height);
   }
@@ -858,6 +918,24 @@ bool driver_cb(pappl_system_t* system, const char* driver_name,
 
   driver_data->media_ready[0] = driver_data->media_default;
 
+  // print-style: see kPrintStyle. PAPPL owns the attribute from here on,
+  // including the default the user stores, which it reloads from its state
+  // file after this callback has set the built-in one.
+  driver_data->num_vendor = 1;
+  driver_data->vendor[0] = kPrintStyle;
+  const char* styles[sizeof(sisterhl2030::kScreens) /
+                     sizeof(sisterhl2030::kScreens[0])];
+  for (size_t i = 0; i < sizeof(styles) / sizeof(styles[0]); ++i) {
+    styles[i] = sisterhl2030::kScreens[i]->style;
+  }
+  *driver_attrs = ippNew();
+  ippAddStrings(*driver_attrs, IPP_TAG_PRINTER, IPP_TAG_KEYWORD,
+                "print-style-supported",
+                static_cast<int>(sizeof(styles) / sizeof(styles[0])),
+                nullptr, styles);
+  ippAddString(*driver_attrs, IPP_TAG_PRINTER, IPP_TAG_KEYWORD,
+               kPrintStyleDefault, nullptr, sisterhl2030::kDefaultScreen.style);
+
   return true;
 }
 
@@ -909,6 +987,9 @@ pappl_system_t* make_system(int num_options, cups_option_t* options,
     papplSystemAddListeners(
         system, cupsGetOption("listen-hostname", num_options, options));
   }
+  // A path of our own, not "/en.strings": that would replace PAPPL's whole
+  // English catalogue rather than add to it.
+  papplSystemAddStringsData(system, "/sister-en.strings", "en", kStrings);
   papplSystemSetMaxClients(system, 16);
   papplSystemSetMaxSubscriptions(system, 8);
   // Default is 1 GiB uncompressed. Legal @ 600 dpi sGray is ~40 MB; this

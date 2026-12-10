@@ -83,20 +83,25 @@ only, with no file on disk, no SDK stub and no headers, so `ld` answers
 `--with-tls=gnutls|libressl|openssl` with no "none", even though the app
 passes `PAPPL_SOPTIONS_NO_TLS` and never serves https.
 
-`sister-printer-app` and `rastertosisterhl2030` print with whichever halftone
-screen `-DSISTER_HALFTONE_SCREEN=` selects at configure time: `ATKINSON`
-(default, unchanged shipping behaviour) or `AM45`, the clustered-dot 45°
-ordered dither in `src/encoder/halftone.cc`. `sister-preview` is unaffected by
-this switch — it always renders both screens side by side regardless of how
-it was built, for comparing them without reprinting.
+Every build carries both halftone screens, and the choice is made **per
+job**, not at configure time: `print-style` is a PAPPL vendor attribute,
+`pencil` (Atkinson, the default) or `newspaper` (`AM45`, the clustered-dot
+45° ordered dither in `src/encoder/halftone.cc`). `job_screen()` in
+`sister_app.cpp` takes the job's own value if it sent one, else the
+printer's `print-style-default`, else Pencil — PAPPL copies only
+job-supplied vendor attributes into `options->vendor`, so the second lookup
+is not optional. PAPPL keeps the default in its state file, shows it on the
+web UI's Printing Defaults page, and accepts it from `modify`; nothing needs
+a restart. `rastertosisterhl2030` takes the same keyword as a CUPS option.
+`sister-preview` always renders both screens side by side.
+`SISTER_HALFTONE_SCREEN` is gone; an old build tree that still has it in
+its cache gets one warning and the entry is dropped.
 
-Switching `SISTER_HALFTONE_SCREEN` on an *existing* `build/` and rebuilding
-right away can silently keep the old screen: reconfigure rewrites
-`flags.make`, and if that lands in the same filesystem-mtime tick as the
-stale `sister_app.cpp.o`, make sees nothing to rebuild. `cmake --build`
-needs `--clean-first` on `sister-printer-app`/`rastertosisterhl2030` whenever
-the screen selection might have changed — `Install Sister HL2030.sh` already
-does this; a fresh `build -B` directory doesn't need it.
+Through 1.1.x each style was its own build and its own `.pkg`. The old binary
+names only the screen it was built with, so the installers tell a
+Newspaper-style one by `grep -a` finding `AM45` and not `Atkinson` (the pkg
+`preinstall` and `_privileged-install.sh`) and store `newspaper` as the
+default once the printer exists. A current binary names both.
 
 The driver version is `project(sisterhl2030 VERSION …)` in `CMakeLists.txt`
 plus the git sha (`1.1.1+abc1234def56`). The `sister_version` target checks HEAD
@@ -113,12 +118,11 @@ Versioning is semver (`MAJOR.MINOR.PATCH`). 1.0.0 ended the beta, so a
 change that breaks how an existing install is driven now costs a major bump
 rather than a minor one. To cut a release: bump `project(sisterhl2030 VERSION …)` in
 `CMakeLists.txt`, update this file if the example version string above is
-now stale, rebuild the four packages with
+now stale, rebuild the three packages with
 `Scripts/build_distribution_packages.sh` (it compiles `sister-printer-app`
-once per halftone screen and per architecture -- see "Two print styles" in
-README.md),
+once per architecture and joins them with `lipo`),
 commit, then tag the commit `vMAJOR.MINOR.PATCH` (e.g. `v0.9.2`) with
-`git tag`. The tag is what `gh release create` attaches the four `.pkg`
+`git tag`. The tag is what `gh release create` attaches the three `.pkg`
 files from `distrib/` to.
 Release notes are user-facing only — what changed for someone printing to
 the HL-2030, in short bullet-point prose — never internal detail like
@@ -139,7 +143,7 @@ The driver is a PAPPL printer application. It owns the USB device end to end:
 ```
 app / CUPS queue "Brother_HL_2030_series" (ipp://localhost:8631/ipp/print)
     → sister-printer-app  (LaunchDaemon com.ruinelson.sisterhl2030.printer, port 8631)
-        rasterize → sRGB → luma → Atkinson → mode 1030 → USB
+        rasterize → sRGB → luma → Atkinson or AM45 (print-style) → mode 1030 → USB
     → PJL status on the same device for toner and drum
 ```
 
@@ -262,6 +266,16 @@ python3 Scripts/_fake_printer.py 9199 --toner=low &
   footprint by a whole page buffer while it holds one, which is how this
   stayed invisible. Measure with `footprint <pid>`, not `ps` RSS: the released
   pages stay in RSS, clean and reclaimable, until the kernel wants them.
+- **`sister-printer-app modify -u` takes the printer's URI, not the
+  system's.** With `-u` the CLI addresses exactly that URI and ignores `-d`,
+  so `-u ipp://localhost:8631/ -d Brother_HL_2030` changes nothing; use
+  `-u ipp://localhost:8631/ipp/print/Brother_HL_2030`. Upstream 1.4.12 also
+  put `printer-uri` in the wrong IPP group for `modify`/`pause`/`resume`, so
+  every `-u` form failed with "Unsupported printer-uri uri value" —
+  `patch_pappl_idle.cmake` fixes that. `modify -v` cannot work at all, with
+  any URI: PAPPL accepts `smi55357-device-uri` only on Create-Printer
+  (`printer-ipp.c`), so the installers' `modify … -v` refresh is a no-op
+  that fails behind `|| true`.
 - `papplMainloop`'s `footer_html` argument is **not** optional. Pass null and
   every web page segfaults the daemon inside `papplClientHTMLFooter`.
 - `papplLogJob` implements its own printf subset; `%zu` crashes it.
@@ -334,7 +348,7 @@ python3 Scripts/_fake_printer.py 9199 --toner=low &
 - **The two screens are calibrated separately and must stay that way.**
   `kAtkinsonSuppressionUm`/`kAtkinsonDensity`/`kAtkinsonMaxToner*` and
   the `kAm45*` equivalents are independent sets
-  in `halftone.h`; `active_screen()` picks one at compile time. AM45 was
+  in `halftone.h`; `screen_for_style()` picks one per job. AM45 was
   judged right on paper as it is, so its numbers make `dot_transfer_lut()`
   short-circuit to an exact identity — a real calibration result, not a
   placeholder. `test_encoder` asserts that identity on every grid, so editing
@@ -449,7 +463,7 @@ by hand takes `sudo`, and most of them take an argument the caller normally
 supplies: `icon`, `restart-ipp` and `update-filter` want the repository root
 (`sudo bash Scripts/_privileged-update-filter.sh "$PWD"`) and answer
 `Internal use: … ROOT` with exit 2 without it; `install` wants
-`ROOT QUEUE USB_URI`; `create-queue` and `sister-uninstall` take a queue name
+`ROOT QUEUE USB_URI [STYLE]`; `create-queue` and `sister-uninstall` take a queue name
 that defaults to `Brother_HL_2030_series`; `uninstall` takes none.
 `Scripts/*.sh` without the `_privileged-` prefix are the novice-facing entry
 points (`Install Sister HL2030.sh`, `Uninstall Sister HL2030.sh`,

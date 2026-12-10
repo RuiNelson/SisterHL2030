@@ -1,11 +1,14 @@
 #!/bin/bash
 # Root helper. Invoked by "Install Sister HL2030.sh".
-# Usage: _privileged-install.sh ROOT QUEUE USB_URI
+# Usage: _privileged-install.sh ROOT QUEUE USB_URI [STYLE]
+# STYLE is the print-style to store as the printer's default, pencil or
+# newspaper; "-" or absent leaves whatever the printer already has.
 export PATH="/usr/sbin:/usr/bin:/bin:/sbin"
 
 ROOT="${1:-}"
 QUEUE="${2:-Brother_HL_2030_series}"
 USB_URI="${3:-}"
+STYLE="${4:--}"
 LOG="/tmp/sisterhl2030-install.log"
 DEST="/Library/Printers/SisterHL2030"
 PLIST_DEST="/Library/LaunchDaemons/com.ruinelson.sisterhl2030.printer.plist"
@@ -20,9 +23,12 @@ LEGACY_PLIST_DEST="/Library/LaunchDaemons/org.sisterhl2030.printer.plist"
 # The IPP printer name inside the printer application. PAPPL shows a friendlier
 # name over Bonjour; see kDnsSdName in src/pappl/sister_app.cpp.
 PRINTER="Brother_HL_2030"
+# The printer's own URI. `modify -u` addresses exactly the URI it is given
+# and ignores -d, so the system URI (ipp://localhost:8631/) would miss.
+PRINTER_URI="ipp://localhost:8631/ipp/print/$PRINTER"
 
 if [[ -z "$ROOT" ]]; then
-  echo "Internal use: _privileged-install.sh ROOT QUEUE USB_URI" >&2
+  echo "Internal use: _privileged-install.sh ROOT QUEUE USB_URI [STYLE]" >&2
   exit 2
 fi
 
@@ -34,6 +40,7 @@ set +e
   echo "ROOT=$ROOT"
   echo "QUEUE=$QUEUE"
   echo "USB_URI=$USB_URI"
+  echo "STYLE=$STYLE"
 
   APP="$ROOT/build/sister-printer-app"
   STATUS_BIN="$ROOT/build/sister-status"
@@ -46,6 +53,16 @@ set +e
   if [[ ! -f "$PLIST" ]]; then
     echo "Missing the LaunchDaemon: $PLIST" >&2
     exit 1
+  fi
+
+  # Nothing asked for, and the binary being replaced predates print-style
+  # and was built for Newspaper style: keep that. Same test as the pkg's
+  # preinstall -- an old binary names only the screen it was built with.
+  if [[ "$STYLE" == "-" && -f "$DEST/sister-printer-app" ]] &&
+     LC_ALL=C grep -a -q AM45 "$DEST/sister-printer-app" &&
+     ! LC_ALL=C grep -a -q Atkinson "$DEST/sister-printer-app"; then
+    STYLE="newspaper"
+    echo "Replacing a Newspaper-style build; keeping that style."
   fi
 
   mkdir -p "$DEST/spool" /Library/Logs
@@ -110,8 +127,10 @@ set +e
   fi
 
   # Add the printer once; the application remembers it in its state file.
+  registered=0
   if "$DEST/sister-printer-app" printers -u ipp://localhost:8631/ 2>/dev/null | grep -qx "$PRINTER"; then
     echo "Printer '$PRINTER' already registered."
+    registered=1
     if [[ -n "$USB_URI" && "$USB_URI" != "-" ]]; then
       "$DEST/sister-printer-app" modify -u ipp://localhost:8631/ -d "$PRINTER" \
         -v "$USB_URI" 2>/dev/null || true
@@ -120,11 +139,24 @@ set +e
     if "$DEST/sister-printer-app" add -u ipp://localhost:8631/ -d "$PRINTER" \
         -m sister-hl2030 -v "$USB_URI"; then
       echo "Printer '$PRINTER' added for $USB_URI."
+      registered=1
     else
       echo "WARNING: could not add the printer; is the HL-2030 connected?" >&2
     fi
   else
     echo "WARNING: no USB URI. Connect the HL-2030 and run the installer again."
+  fi
+
+  # The print style is the printer's default in PAPPL's state, so it can only
+  # be stored once the printer exists.
+  if [[ "$STYLE" != "-" ]]; then
+    if [[ "$registered" -eq 1 ]] &&
+       "$DEST/sister-printer-app" modify -u "$PRINTER_URI" \
+         -o "print-style-default=$STYLE"; then
+      echo "Print style: $STYLE."
+    else
+      echo "WARNING: could not set the print style to $STYLE; change it at http://localhost:8631/ under Printing Defaults." >&2
+    fi
   fi
 
   echo "Files in $DEST"

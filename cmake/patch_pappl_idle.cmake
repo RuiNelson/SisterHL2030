@@ -12,8 +12,10 @@
 #   - Compile-out raw sockets, USB gadget, and TLS/network/security/log web
 #     pages so ld does not pull printer-raw/usb/httpmon or those HTML handlers
 #
-# It also carries one behavioural fix that is not about size: the device read
-# timeouts, which upstream sets to ten seconds (see below).
+# It also carries behavioural fixes that are not about size: the device read
+# timeouts, which upstream sets to ten seconds; the short-write loop in
+# pappl_write(); and the CLI's misplaced printer-uri, which broke
+# `modify -u` (all below).
 #
 # Inputs: PAPPL_SRC (required), PAPPL_MAKEDEFS (optional, post-configure),
 # PAPPL_ARCH (arm64 or x86_64; default arm64, used with PAPPL_MAKEDEFS)
@@ -517,3 +519,13 @@ sister_replace("${PAPPL_SRC}/pappl/device-network.c"
   }
 ")
 
+
+# `modify`, `pause` and `resume` with `-u PRINTER-URI` put printer-uri in the
+# printer-attributes group instead of the operation group, so the server
+# answers "Unsupported printer-uri uri value" and changes nothing. The
+# installers store a migrated print-style default through exactly this form,
+# `modify -u ipp://localhost:8631/ipp/print/<name>`. string(REPLACE) fixes
+# all three call sites.
+sister_replace("${PAPPL_SRC}/pappl/mainloop-subcommands.c"
+  "ippAddString(request, IPP_TAG_PRINTER, IPP_TAG_URI, \"printer-uri\", NULL, printer_uri);"
+  "ippAddString(request, IPP_TAG_OPERATION, IPP_TAG_URI, \"printer-uri\", NULL, printer_uri);")

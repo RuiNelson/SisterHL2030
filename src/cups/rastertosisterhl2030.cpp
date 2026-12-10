@@ -27,10 +27,6 @@ volatile sig_atomic_t interrupted = 0;
 
 void on_sigterm(int) { interrupted = 1; }
 
-// The screen this build prints with, and the darkness numbers calibrated for
-// it. Constexpr, so the other screen folds out of the binary.
-constexpr sisterhl2030::ScreenCalibration kScreen = sisterhl2030::active_screen();
-
 // ASCII uppercase. Option tokens from CUPS arrive in mixed case.
 std::string upper(std::string s) {
   for (char& c : s) {
@@ -296,6 +292,21 @@ int main(int argc, char* argv[]) {
   const char* options = argv[5];
   const char* filename = argc == 7 ? argv[6] : nullptr;
 
+  // Same keyword as the printer application's print-style attribute, so the
+  // reference path can make the same bits for either style
+  // (`-o print-style=newspaper`). Absent or unknown means Pencil.
+  const std::string style = option_value(options, "print-style");
+  const sisterhl2030::ScreenCalibration* screen_for_job =
+      sisterhl2030::screen_for_style(style.c_str());
+  if (!screen_for_job) {
+    if (!style.empty()) {
+      std::fprintf(stderr, "WARNING: unknown print-style '%s', using '%s'\n",
+                   style.c_str(), sisterhl2030::kDefaultScreen.style);
+    }
+    screen_for_job = &sisterhl2030::kDefaultScreen;
+  }
+  const sisterhl2030::ScreenCalibration& screen = *screen_for_job;
+
   signal(SIGTERM, on_sigterm);
   signal(SIGPIPE, SIG_IGN);
 
@@ -359,7 +370,7 @@ int main(int argc, char* argv[]) {
                  "mode=%s ECONOMODE=%s\n",
                  header.cupsWidth, header.cupsHeight, header.cupsBitsPerPixel,
                  header.cupsNumColors, header.cupsColorSpace,
-                 already_1bit ? "passthrough" : kScreen.name,
+                 already_1bit ? "passthrough" : screen.name,
                  mode_name(params.resolution),
                  params.economode ? "ON" : "OFF");
 
@@ -450,20 +461,20 @@ int main(int argc, char* argv[]) {
           std::fprintf(stderr, "INFO: mean toner before dither %.1f / 255\n",
                        mean);
           const sisterhl2030::DotTransfer dt =
-              sisterhl2030::engine_transfer(kScreen, grid);
+              sisterhl2030::engine_transfer(screen, grid);
           const std::vector<uint8_t> transfer =
               sisterhl2030::dot_transfer_lut(dt);
           std::fprintf(stderr,
                        "INFO: %s dot transfer %dx%d dpi gain %.2f density "
                        "%.2f ink limit %.0f%%, 25/50/75%% ask for %u/%u/%u\n",
-                       kScreen.name, grid.dpi_x, grid.dpi_y,
+                       screen.name, grid.dpi_x, grid.dpi_y,
                        sisterhl2030::contrast_gain(dt), dt.density,
                        dt.max_toner * 100.0f,
                        transfer[64], transfer[128], transfer[191]);
           sisterhl2030::apply_transfer(toner.data(), toner.size(), transfer);
-          if (kScreen.clustered) {
+          if (screen.clustered) {
             sisterhl2030::clustered_dot_45(toner.data(), out_w, out_h,
-                                           kScreen.cell);
+                                           screen.cell);
           } else {
             sisterhl2030::atkinson(toner.data(), out_w, out_h);
           }

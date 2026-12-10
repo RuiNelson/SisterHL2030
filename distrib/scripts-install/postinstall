@@ -16,7 +16,12 @@ STATUS_LABEL="system/org.sisterhl2030.status"
 LEGACY_LABEL="system/org.sisterhl2030.printer"
 LEGACY_PLIST_DEST="/Library/LaunchDaemons/org.sisterhl2030.printer.plist"
 PRINTER="Brother_HL_2030"
+# The printer's own URI. `modify -u` addresses exactly the URI it is given
+# and ignores -d, so the system URI (ipp://localhost:8631/) would miss.
+PRINTER_URI="ipp://localhost:8631/ipp/print/$PRINTER"
 QUEUE="Brother_HL_2030_series"
+# Left by preinstall when it replaced a Newspaper-style binary.
+STYLE_NOTE="$DEST/.print-style-migrate"
 LOG="/tmp/sisterhl2030-install.log"
 
 set +e
@@ -97,19 +102,36 @@ set +e
   [[ "$ready" -eq 1 ]] || echo "WARNING: the printer application is not listening on 8631 yet." >&2
 
   usb_uri="$(lpinfo -v 2>/dev/null | awk '/usb:\/\/Brother\/HL-2030/{print $2; exit}' || true)"
+  registered=0
   if "$DEST/sister-printer-app" printers -u ipp://localhost:8631/ 2>/dev/null | grep -qx "$PRINTER"; then
     echo "Printer '$PRINTER' already registered."
+    registered=1
     if [[ -n "$usb_uri" ]]; then
       "$DEST/sister-printer-app" modify -u ipp://localhost:8631/ -d "$PRINTER" -v "$usb_uri" 2>/dev/null || true
     fi
   elif [[ -n "$usb_uri" ]]; then
     if "$DEST/sister-printer-app" add -u ipp://localhost:8631/ -d "$PRINTER" -m sister-hl2030 -v "$usb_uri"; then
       echo "Printer '$PRINTER' added for $usb_uri."
+      registered=1
     else
       echo "WARNING: could not add the printer; is the HL-2030 connected?" >&2
     fi
   else
     echo "WARNING: no HL-2030 on USB right now. Connect it and reopen System Settings, or run this installer again." >&2
+  fi
+
+  # Keep the style an earlier Newspaper-style package printed with. The
+  # default lives in PAPPL's state, per printer, so it can only be stored
+  # once the printer exists; without one the note stays for the next run.
+  if [[ -f "$STYLE_NOTE" ]]; then
+    style="$(head -n 1 "$STYLE_NOTE")"
+    if [[ "$registered" -eq 1 ]] &&
+       "$DEST/sister-printer-app" modify -u "$PRINTER_URI" -o "print-style-default=$style"; then
+      echo "Kept the earlier install's print style: $style."
+      rm -f "$STYLE_NOTE"
+    else
+      echo "WARNING: could not keep print style '$style' yet; it will be set the next time this installer finds the printer." >&2
+    fi
   fi
 
   rm -f /etc/cups/ppd/localhost.ppd /etc/cups/ppd/HL_2030.ppd

@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Exercise the PAPPL path against a socket sink: quality modes and Atkinson.
+"""Exercise the PAPPL path against a socket sink: quality modes and print style.
 
 No hardware. Starts a throwaway sister-printer-app, submits test_fixtures/flag.png
 at draft/normal/high, and checks the PJL envelope plus that the page was
-dithered (mixed bytes). Exit non-zero on failure.
+dithered (mixed bytes). Then checks print-style: Pencil by default, Newspaper
+per job and as a stored default, and that default surviving a restart.
+Exit non-zero on failure.
 """
 
 import os
@@ -167,6 +169,131 @@ def check_hq1200_grid(job, work):
     return failures
 
 
+def start_server(work, ipp_port, env):
+    """Start sister-printer-app on `ipp_port`, state and logs under `work`."""
+    return subprocess.Popen(
+        [
+            str(APP),
+            "server",
+            "-o",
+            f"server-port={ipp_port}",
+            "-o",
+            f"spool-directory={work / 'spool'}",
+            "-o",
+            f"log-file={work / 'server.log'}",
+            "-o",
+            "log-level=info",
+        ],
+        env=env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+
+
+def submit_capture(ipp_port, current, options=()):
+    """Submit the fixture with `-o` options; return the job the sink kept."""
+    if current.exists():
+        current.unlink()
+    cmd = [str(APP), "submit", "-u", f"ipp://127.0.0.1:{ipp_port}/",
+           "-d", "preview"]
+    for option in options:
+        cmd += ["-o", option]
+    subprocess.check_call(cmd + [str(FIXTURE)], stdout=subprocess.DEVNULL,
+                          stderr=subprocess.DEVNULL)
+    deadline = time.time() + 40
+    while time.time() < deadline:
+        if current.is_file() and current.stat().st_size > 200:
+            time.sleep(1.5)
+            break
+        time.sleep(0.4)
+    return current.read_bytes() if current.is_file() else b""
+
+
+def style_logged(log, since, style, source, screen):
+    """True when the server log, past offset `since`, has the job line for it."""
+    text = log.read_text(errors="replace")[since:] if log.is_file() else ""
+    return f"Print style '{style}' ({source}): {screen} screen." in text
+
+
+def check_print_style(work, ipp_port, env, procs, normal_job):
+    """print-style picks the screen per job, and its default is persistent.
+
+    `normal_job` is the Normal-quality page printed earlier with nothing set,
+    i.e. Pencil style. Restarts the server, so the caller's `procs` is updated.
+    """
+    failures = 0
+    current = work / "current.prn"
+    log = work / "server.log"
+    # The printer's own URI: with -u, `modify` addresses exactly that URI and
+    # ignores -d.
+    uri = f"ipp://127.0.0.1:{ipp_port}/ipp/print/preview"
+
+    # Nothing chosen yet: the printer default is Pencil, and the earlier jobs
+    # said so.
+    if not style_logged(log, 0, "pencil", "printer default", "Atkinson"):
+        print("FAIL: style: the default jobs did not print Pencil style",
+              file=sys.stderr)
+        failures += 1
+
+    # A job can ask for the other style itself.
+    mark = log.stat().st_size
+    newspaper_job = submit_capture(ipp_port, current,
+                                   ("print-quality=4", "print-style=newspaper"))
+    if not newspaper_job:
+        print("FAIL: style: no Newspaper job captured", file=sys.stderr)
+        return failures + 1
+    if not style_logged(log, mark, "newspaper", "job", "AM45"):
+        print("FAIL: style: print-style=newspaper on the job did not reach "
+              "the driver", file=sys.stderr)
+        failures += 1
+    if newspaper_job == normal_job:
+        print("FAIL: style: Newspaper and Pencil produced the same bytes",
+              file=sys.stderr)
+        failures += 1
+
+    # Store it as the printer default, the way the installer migrates an old
+    # Newspaper-style install.
+    subprocess.check_call(
+        [str(APP), "modify", "-u", uri, "-o", "print-style-default=newspaper"],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    mark = log.stat().st_size
+    stored_job = submit_capture(ipp_port, current, ("print-quality=4",))
+    if not style_logged(log, mark, "newspaper", "printer default", "AM45"):
+        print("FAIL: style: modify did not change the printer default",
+              file=sys.stderr)
+        failures += 1
+    elif stored_job != newspaper_job:
+        print("FAIL: style: the stored default printed different bytes from "
+              "the same style asked for by the job", file=sys.stderr)
+        failures += 1
+
+    # The default is PAPPL state: it must come back after a restart. Same
+    # stop as the harness's own: PAPPL can take a while to honour SIGTERM,
+    # and launchd's kickstart -k escalates to SIGKILL just the same.
+    server = procs.pop()
+    server.terminate()
+    try:
+        server.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        server.kill()
+        server.wait(timeout=5)
+    procs.append(start_server(work, ipp_port, env))
+    if not wait_port(ipp_port):
+        print("FAIL: style: server did not come back", file=sys.stderr)
+        return failures + 1
+    mark = log.stat().st_size
+    submit_capture(ipp_port, current, ("print-quality=4",))
+    if not style_logged(log, mark, "newspaper", "printer default", "AM45"):
+        print("FAIL: style: the stored default was lost on restart",
+              file=sys.stderr)
+        failures += 1
+
+    if failures == 0:
+        print("ok style: pencil by default, newspaper per job, as a stored "
+              "default, and after a restart")
+    return failures
+
+
 def main():
     failures = 0
     if not APP.is_file():
@@ -204,24 +331,7 @@ def main():
 
         env = os.environ.copy()
         env["XDG_CONFIG_HOME"] = str(work)
-        server = subprocess.Popen(
-            [
-                str(APP),
-                "server",
-                "-o",
-                f"server-port={ipp_port}",
-                "-o",
-                f"spool-directory={work / 'spool'}",
-                "-o",
-                f"log-file={work / 'server.log'}",
-                "-o",
-                "log-level=info",
-            ],
-            env=env,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
-        procs.append(server)
+        procs.append(start_server(work, ipp_port, env))
         if not wait_port(ipp_port):
             print("FAIL: PAPPL server did not listen", file=sys.stderr)
             print((work / "server.log").read_text()[-2000:]
@@ -253,32 +363,8 @@ def main():
         current = work / "current.prn"
         widths = {}
         for name, pq, pjl_a, pjl_b, want_ras in cases:
-            if current.exists():
-                current.unlink()
             case_fail = 0
-
-            subprocess.check_call(
-                [
-                    str(APP),
-                    "submit",
-                    "-u",
-                    f"ipp://127.0.0.1:{ipp_port}/",
-                    "-d",
-                    "preview",
-                    "-o",
-                    f"print-quality={pq}",
-                    str(FIXTURE),
-                ],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
-            deadline = time.time() + 40
-            while time.time() < deadline:
-                if current.is_file() and current.stat().st_size > 200:
-                    time.sleep(1.5)
-                    break
-                time.sleep(0.4)
-            data = current.read_bytes() if current.is_file() else b""
+            data = submit_capture(ipp_port, current, (f"print-quality={pq}",))
             job = work / f"{name}.prn"
             if data:
                 job.write_bytes(data)
@@ -336,6 +422,10 @@ def main():
         high_job = work / "high.prn"
         if high_job.is_file():
             failures += check_hq1200_grid(high_job, work)
+        normal_job = work / "normal.prn"
+        if normal_job.is_file():
+            failures += check_print_style(work, ipp_port, env, procs,
+                                          normal_job.read_bytes())
     finally:
         stop()
 

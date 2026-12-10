@@ -39,26 +39,28 @@ Intel computers.
 
 ## Two print styles
 
-SisterHL2030 ships as two installers that differ in exactly one thing: how
-photos and shaded areas are turned into the dots this laser actually prints.
-Everything else — quality modes, AirPrint, supply levels — is identical
-either way, and you can install the other one later if you change your
-mind; it just replaces the one already there.
+SisterHL2030 can turn photos and shaded areas into the dots this laser
+actually prints in two ways. Both come with every install, and you can
+switch between them whenever you like, with no reinstall. Everything else —
+quality modes, AirPrint, supply levels — is identical either way.
 
-* **Newspaper style** — `InstallSisterDrivers.NewspaperStyle.pkg`. Dots are
-  grouped into a crisp, evenly-spaced grid, the way a halftone photo looks
-  in a printed newspaper. Better for documents, line art, small text, and
-  color graphics: the pattern is clearer on this printer, at the cost of a
-  coarser look on photos.
-* **Pencil style** — `InstallSisterDrivers.PencilStyle.pkg`. Dots are
-  scattered individually (a technique called Atkinson dithering, the one
-  classic Mac graphics software used), giving a soft, sketchy texture like
-  pencil shading. Smoother gradients on photos; softer edges on line art and
-  text.
+* **Pencil style** — the default. Dots are scattered individually (a
+  technique called Atkinson dithering, the one classic Mac graphics software
+  used), giving a soft, sketchy texture like pencil shading. Smoother
+  gradients on photos; softer edges on line art and text.
+* **Newspaper style** — dots are grouped into a crisp, evenly-spaced grid,
+  the way a halftone photo looks in a printed newspaper. Better for
+  documents, line art, small text, and color graphics: the pattern is
+  clearer on this printer, at the cost of a coarser look on photos.
+
+To switch, open the driver's own page at <http://localhost:8631/> on the Mac
+the printer is plugged into, choose the printer, then **Printing Defaults**,
+and change **Print style**. The next page you print uses it.
 
 Not sure which? Pencil style is the one this driver has always shipped
 with — reach for Newspaper style if what you print is mostly documents,
-line art, text, or color graphics rather than photos.
+line art, text, or color graphics rather than photos. If you had installed
+Newspaper style from an earlier release, updating keeps it.
 
 | Newspaper style | Pencil style |
 | :---: | :---: |
@@ -67,16 +69,13 @@ line art, text, or color graphics rather than photos.
 ## Installing
 
 1. Go to the [Releases page](https://github.com/RuiNelson/SisterHL2030/releases)
-   and download the latest set of installer packages, including whichever
-   one of `InstallSisterDrivers.NewspaperStyle.pkg` or
-   `InstallSisterDrivers.PencilStyle.pkg` matches the style you want (see
-   above).
+   and download the latest set of installer packages.
 2. Plug the printer into your Mac with a USB cable and turn it on. The
    installer needs it connected so it can find the printer.
 3. If you still have Brother's official driver installed, double-click
    **`UninstallBrotherDrivers.pkg`** first and follow the prompts. The two
    drivers can't be installed side by side.
-4. Double-click the installer you picked and follow the prompts. macOS
+4. Double-click **`InstallSisterDrivers.pkg`** and follow the prompts. macOS
    will ask for your administrator password, which is normal for anything
    that installs system software.
 
@@ -110,8 +109,8 @@ removes the driver, its background service, and the printer queue.
   the printer is connected to one Mac over USB and that Mac is awake.
 * **Correct scaling**: pages print at 100% by default.
 * **Good-looking output**: a choice of two halftone styles for photos and
-  shading, Newspaper or Pencil (see above), each tuned for this printer's
-  resolutions.
+  shading, Pencil or Newspaper (see above), each tuned for this printer's
+  resolutions, and switchable at any time.
 * **Toner and drum levels**: shown right in System Settings' Supply Levels
   panel, same as a modern printer.
 * **Three quality modes**: Draft (300 dpi), Normal (600 dpi), and Fine
@@ -166,11 +165,21 @@ development (as opposed to the `.pkg` installers used for releases):
 
 Both ask for an administrator password and refuse to run if the official
 Brother package is still present; the install script also asks which
-halftone style to build (see [Two print styles](#two-print-styles) above).
-`Scripts/Uninstall Sister HL2030.sh` reverses it.
-`Scripts/build_distribution_packages.sh` builds the four signed `.pkg`
-files that ship in each release: one `InstallSisterDrivers` per style, plus
-the two uninstallers. Their binaries are universal (arm64 + x86_64).
+print style to make the default (see [Two print styles](#two-print-styles)
+above). `Scripts/Uninstall Sister HL2030.sh` reverses it.
+`Scripts/build_distribution_packages.sh` builds the three signed `.pkg`
+files that ship in each release: `InstallSisterDrivers` plus the two
+uninstallers. Their binaries are universal (arm64 + x86_64).
+
+The style is the printer application's `print-style` attribute (`pencil` or
+`newspaper`), read at the start of every job: the job's own value if it
+sent one, otherwise the printer's stored default. From a Terminal:
+
+```sh
+/Library/Printers/SisterHL2030/sister-printer-app modify \
+    -u ipp://localhost:8631/ipp/print/Brother_HL_2030 \
+    -o print-style-default=newspaper
+```
 
 Builds target the architecture of the Mac you run them on. To build the
 other one, pass `-DCMAKE_OSX_ARCHITECTURES=x86_64` (or `arm64`) to CMake;
@@ -190,7 +199,7 @@ and configure with `PKG_CONFIG_PATH` pointing at their `lib/pkgconfig` directory
 current Homebrew archives can require a newer macOS even when the driver is
 compiled for 11. `SISTER_MACOS_MIN` changes the minimum for distribution builds.
 CTest uses the printer application from the selected build directory, including
-its architecture and halftone screen.
+its architecture.
 
 To turn a bitmap into a HL-2030 job stream directly, without printing:
 
