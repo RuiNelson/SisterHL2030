@@ -44,10 +44,10 @@ actually prints in two ways. Both come with every install, and you can
 switch between them whenever you like, with no reinstall. Everything else —
 quality modes, AirPrint, supply levels — is identical either way.
 
-* **Pencil style** — the default. Dots are scattered individually (a
-  technique called Atkinson dithering, the one classic Mac graphics software
-  used), giving a soft, sketchy texture like pencil shading. Smoother
-  gradients on photos; softer edges on line art and text.
+* **Atkinson** — the default. Dots are scattered individually (Atkinson
+  dithering, the technique classic Mac graphics software used), giving a
+  soft, sketchy texture like pencil shading. Smoother gradients on photos;
+  softer edges on line art and text.
 * **Newspaper style** — dots are grouped into a crisp, evenly-spaced grid,
   the way a halftone photo looks in a printed newspaper. Better for
   documents, line art, small text, and color graphics: the pattern is
@@ -68,14 +68,14 @@ Both have the other settings too:
   full black ask for, in percent; white always gets none. Out of the box
   they are 50 and 100, which prints exactly as the driver is calibrated.
 
-Not sure which? Pencil style is the one this driver has always shipped
+Not sure which? Atkinson is the one this driver has always shipped
 with — reach for Newspaper style if what you print is mostly documents,
 line art, text, or color graphics rather than photos. If you had installed
 Newspaper style from an earlier release, updating keeps it.
 
-| Newspaper style | Pencil style |
+| Newspaper style | Atkinson |
 | :---: | :---: |
-| ![Newspaper style halftone](docs/am_ht.png) | ![Pencil style halftone](docs/fm_ht.png) |
+| ![Newspaper style halftone](docs/am_ht.png) | ![Atkinson halftone](docs/fm_ht.png) |
 
 ## Installing
 
@@ -121,7 +121,7 @@ Sister HL2030 app.
   the printer is connected to one Mac over USB and that Mac is awake.
 * **Correct scaling**: pages print at 100% by default.
 * **Good-looking output**: a choice of two halftone styles for photos and
-  shading, Pencil or Newspaper (see above), each tuned for this printer's
+  shading, Atkinson or Newspaper (see above), each tuned for this printer's
   resolutions, and switchable at any time.
 * **Toner and drum levels**: shown right in System Settings' Supply Levels
   panel, same as a modern printer.
@@ -183,8 +183,8 @@ above). `Scripts/Uninstall Sister HL2030.sh` reverses it.
 files that ship in each release: `InstallSisterDrivers` plus the two
 uninstallers. Their binaries are universal (arm64 + x86_64).
 
-The style is the printer application's `print-style` attribute (`pencil` or
-`newspaper`), read at the start of every job: the job's own value if it
+The style is the printer application's `print-style` attribute (`pencil`,
+which is Atkinson, or `newspaper`), read at the start of every job: the job's own value if it
 sent one, otherwise the printer's stored default. From a Terminal:
 
 ```sh

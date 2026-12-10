@@ -96,7 +96,7 @@ echo
 echo "SisterHL2030 can print photos and shading two ways. Both are always"
 echo "installed; this only picks the printer's default, which you can change"
 echo "any time at http://localhost:8631/ under Printing Defaults."
-echo "  ${c_bold}FM${c_reset}  \"Pencil style\" — Atkinson error diffusion, dots scattered"
+echo "  ${c_bold}FM${c_reset}  Atkinson — error diffusion, dots scattered"
 echo "        individually. Soft and sketchy. The default on a new install, and"
 echo "        the one whose darkness is calibrated against printed test sheets."
 echo "  ${c_bold}AM${c_reset}  \"Newspaper style\" — 45° clustered-dot ordered dither, dots"
@@ -111,8 +111,8 @@ while [[ -z "$print_style" ]]; do
   read -r -p "Default style? [FM/AM] (Enter keeps the current one): " style_answer || true
   style_answer="$(printf '%s' "$style_answer" | tr '[:lower:]' '[:upper:]')"
   case "$style_answer" in
-    "") print_style="-";         style_label="unchanged (Pencil on a new install)" ;;
-    FM) print_style="pencil";    style_label="Pencil style (Atkinson)" ;;
+    "") print_style="-";         style_label="unchanged (Atkinson on a new install)" ;;
+    FM) print_style="pencil";    style_label="Atkinson" ;;
     AM) print_style="newspaper"; style_label="Newspaper style (45° clustered dot)" ;;
     *)  echo "Please type FM or AM, or press Enter." ;;
   esac

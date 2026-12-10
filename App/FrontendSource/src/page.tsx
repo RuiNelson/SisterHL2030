@@ -91,7 +91,7 @@ function Settings({ saved, busy }: { saved: PrinterSettings; busy: boolean }) {
             checked={settings.style === 'pencil'}
             onChange={() => change({ style: 'pencil' })}
           />
-          Pencil: dots scattered one by one, soft like pencil shading
+          Atkinson: dots scattered one by one, soft like pencil shading
         </label>
         <label>
           <input

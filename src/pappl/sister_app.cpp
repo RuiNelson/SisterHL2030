@@ -78,7 +78,7 @@ constexpr const char* kInkMaximum = "ink-maximum";
 // so a browser asking for anything else gets English keys throughout anyway.
 constexpr const char* kStrings =
     "\"print-style\" = \"Print style\";\n"
-    "\"print-style.pencil\" = \"Pencil (soft, scattered dots)\";\n"
+    "\"print-style.pencil\" = \"Atkinson (soft, scattered dots)\";\n"
     "\"print-style.newspaper\" = \"Newspaper (crisp dot grid)\";\n"
     "\"toner-save-draft\" = \"Toner save in Draft\";\n"
     "\"toner-save-normal\" = \"Toner save in Normal\";\n"

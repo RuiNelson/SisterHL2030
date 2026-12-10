@@ -4,7 +4,7 @@ A Mac app that changes the SisterHL2030 driver's settings. It is a [SwiftDuet](h
 
 It never asks for an administrator. `InstallSisterDrivers.pkg` installs the driver and puts the app in `/Applications`, and `UninstallSisterDrivers.pkg` removes both; the app only looks at the driver and talks to it. The settings go to the printer application over IPP, on `127.0.0.1:8631`, as its own web page there does, and it accepts them from any user of the Mac. It keeps them as the defaults of its vendor attributes and reads them at the start of every job, so the next page printed uses them:
 
-- the print style, Pencil (Atkinson) or Newspaper (AM45);
+- the print style, Atkinson or Newspaper (AM45);
 - in which quality modes, Draft, Normal and Fine, the printer saves toner (PJL `ECONOMODE`);
 - the ink curve: white always gets none, and the user chooses how much mid-grey and black ask for.
 
