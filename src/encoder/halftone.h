@@ -306,6 +306,49 @@ std::vector<uint8_t> dot_transfer_lut(const DotTransfer& dt);
 void apply_transfer(uint8_t* toner, size_t n, const std::vector<uint8_t>& lut);
 
 // ---------------------------------------------------------------------------
+// The user's ink curve
+// ---------------------------------------------------------------------------
+//
+// A preference, not a calibration: how much toner the person printing wants
+// mid-grey and black to ask for. It reshapes the requested coverage BEFORE
+// the dot transfer table above, so the calibrated model still decides how
+// that coverage is laid down -- and still applies the screen's ink limit on
+// top. Zero always stays zero; 50 % asks for `midpoint` and 100 % for
+// `maximum`, both in percent, through x -> maximum * x^g, with g chosen so
+// that 0.5 lands on the midpoint. One power curve is monotonic for every
+// midpoint between 0 and the maximum, so no setting can invert a gradient.
+//
+// The defaults, 50 and 100, are the identity, which is what keeps a printer
+// nobody has adjusted printing exactly the calibrated output. This is not a
+// place to correct the darkness model: that is `kAtkinsonSuppressionUm` and
+// friends, measured on paper.
+inline constexpr int kInkMidpointDefault = 50;
+inline constexpr int kInkMaximumDefault = 100;
+
+struct InkCurve {
+  int midpoint = kInkMidpointDefault;  // percent of black that 50 % asks for
+  int maximum = kInkMaximumDefault;    // percent of black that 100 % asks for
+};
+
+// Whether `curve` can be drawn: 1 <= maximum <= 100 and 0 < midpoint < maximum.
+bool ink_curve_valid(const InkCurve& curve);
+
+// What to print with when `curve` is not drawable, which the web UI and
+// `modify` can store, since PAPPL cannot tie one setting's range to another:
+// keep the maximum the user asked for, clamped to 1..100, and draw a straight
+// line up to it. A drawable curve comes back unchanged.
+InkCurve drawable_ink_curve(const InkCurve& curve);
+
+// The 256-entry table for `curve`, exactly the identity at the defaults.
+// An invalid curve gets the identity too: callers check ink_curve_valid()
+// first and decide what to say about it.
+std::vector<uint8_t> ink_curve_lut(const InkCurve& curve);
+
+// `first` and then `then`, as one table: out[i] = then[first[i]].
+std::vector<uint8_t> compose_luts(const std::vector<uint8_t>& first,
+                                  const std::vector<uint8_t>& then);
+
+// ---------------------------------------------------------------------------
 // Per-screen calibration
 // ---------------------------------------------------------------------------
 //

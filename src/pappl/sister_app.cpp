@@ -50,24 +50,56 @@ constexpr const char* kDnsSdName = "Brother HL-2030";
 // empty one the macOS Supply Levels panel stays empty until the first real
 // print. Submitting this costs no paper.
 constexpr const char* kStatusJobName = ".sister-status";
+// The driver's settings, as PAPPL vendor attributes, so PAPPL does the rest:
+// it advertises xxx-supported and xxx-default, keeps the defaults in its state
+// file across restarts, puts them on the Printing Defaults page of the web
+// UI, and accepts them from Set-Printer-Attributes (the Sister HL2030 app,
+// or `sister-printer-app modify -o NAME=VALUE`) and as job attributes.
+// rstartjob reads them afresh for every job (job_settings), so a change
+// applies to the very next job without restarting anything.
+//
 // Which halftone screen a job prints with: "pencil" (Atkinson) or
-// "newspaper" (AM45), the keywords in sisterhl2030::kScreens. A PAPPL vendor
-// attribute, so PAPPL does the rest: it advertises print-style-supported and
-// -default, keeps the default in its state file across restarts, puts it on
-// the Printing Defaults page of the web UI, and accepts it from
-// Set-Printer-Attributes (`sister-printer-app modify -o print-style=...`) and
-// as a job attribute. rstartjob reads it afresh for every job.
+// "newspaper" (AM45), the keywords in sisterhl2030::kScreens.
 constexpr const char* kPrintStyle = "print-style";
-constexpr const char* kPrintStyleDefault = "print-style-default";
+// Whether each print mode sends PJL ECONOMODE = ON. Only the engine's own
+// toner saving: it never feeds back into the halftone (see "ECONOMODE is not
+// an input to the darkness model" in CLAUDE.md).
+constexpr const char* kTonerSaveDraft = "toner-save-draft";
+constexpr const char* kTonerSaveNormal = "toner-save-normal";
+constexpr const char* kTonerSaveFine = "toner-save-fine";
+// The user's ink curve, in percent: what mid-grey and black ask for. See
+// "The user's ink curve" in encoder/halftone.h.
+constexpr const char* kInkMidpoint = "ink-midpoint";
+constexpr const char* kInkMaximum = "ink-maximum";
 
 // Labels for the web UI. PAPPL looks a vendor attribute up by its own name,
 // and each value as "name.value"; without these the page shows the raw
-// "print-style". Only English: it is the one language PAPPL itself ships, so
-// a browser asking for anything else gets English keys throughout anyway.
+// attribute names. Only English: it is the one language PAPPL itself ships,
+// so a browser asking for anything else gets English keys throughout anyway.
 constexpr const char* kStrings =
     "\"print-style\" = \"Print style\";\n"
     "\"print-style.pencil\" = \"Pencil (soft, scattered dots)\";\n"
-    "\"print-style.newspaper\" = \"Newspaper (crisp dot grid)\";\n";
+    "\"print-style.newspaper\" = \"Newspaper (crisp dot grid)\";\n"
+    "\"toner-save-draft\" = \"Toner save in Draft\";\n"
+    "\"toner-save-normal\" = \"Toner save in Normal\";\n"
+    "\"toner-save-fine\" = \"Toner save in Fine\";\n"
+    "\"ink-midpoint\" = \"Ink at mid-grey (%)\";\n"
+    "\"ink-maximum\" = \"Ink at black (%)\";\n";
+
+// What an untouched printer does: Draft and Normal save toner, Fine does not,
+// as every release before these settings existed.
+constexpr bool kTonerSaveDraftDefault = true;
+constexpr bool kTonerSaveNormalDefault = true;
+constexpr bool kTonerSaveFineDefault = false;
+
+// Everything a job's settings resolve to, once, in rstartjob.
+struct JobSettings {
+  const sisterhl2030::ScreenCalibration* screen = &sisterhl2030::kDefaultScreen;
+  bool toner_save_draft = kTonerSaveDraftDefault;
+  bool toner_save_normal = kTonerSaveNormalDefault;
+  bool toner_save_fine = kTonerSaveFineDefault;
+  sisterhl2030::InkCurve ink;
+};
 
 // How long one status transaction may hold the USB device. It runs between
 // jobs -- the print dialog asks for printer attributes immediately before it
@@ -84,8 +116,8 @@ struct JobState {
   bool failed = false;
   FILE* stream = nullptr;    // funopen(3) wrapper around the PAPPL device
   std::unique_ptr<sisterhl2030::Job> job;
-  // The halftone screen, settled once per job in rstartjob.
-  const sisterhl2030::ScreenCalibration* screen = &sisterhl2030::kDefaultScreen;
+  // Style, toner saving and ink curve, settled once per job in rstartjob.
+  JobSettings settings;
   sisterhl2030::PageParams params;
   std::vector<uint8_t> toner;  // width*height, 0 = paper white, 255 = black
   unsigned width = 0;
@@ -161,21 +193,23 @@ int raster_dpi_of(const pappl_pr_options_t* options) {
 
 // Quality maps the same way as the CUPS filter: see docs/protocol.md.
 // raster_dpi is the bitmap the client actually sent. PJL RESOLUTION must
-// match it: a 300 dpi page with RESOLUTION=600 prints at half size.
+// match it: a 300 dpi page with RESOLUTION=600 prints at half size. Toner
+// saving follows the mode the user picked, whatever resolution it ends at.
 void quality_to_params(ipp_quality_t quality, int raster_dpi,
+                       const JobSettings& settings,
                        sisterhl2030::PageParams* params) {
   switch (quality) {
     case IPP_QUALITY_DRAFT:
       params->resolution = 300;
-      params->economode = true;
+      params->economode = settings.toner_save_draft;
       break;
     case IPP_QUALITY_HIGH:
       params->resolution = 1200;  // RAS1200MODE, raster stays 600 dpi
-      params->economode = false;
+      params->economode = settings.toner_save_fine;
       break;
     default:
       params->resolution = 600;
-      params->economode = true;
+      params->economode = settings.toner_save_normal;
       break;
   }
   if (raster_dpi > 0 && raster_dpi < 450 && params->resolution >= 600) {
@@ -278,46 +312,99 @@ bool printfile(pappl_job_t* job, pappl_pr_options_t* options,
   return ok;
 }
 
-// The screen this job prints with: the job's own print-style if it sent one,
-// else the printer's print-style-default, else Pencil. Read per job, never
-// cached, so a default changed in the web UI or with `modify` applies to the
-// very next job without restarting anything. PAPPL only copies an attribute
-// into `options->vendor` when the job itself carried it -- it does not fill
-// in the default the way it does for its standard attributes -- hence the
-// second lookup.
-const sisterhl2030::ScreenCalibration* job_screen(pappl_job_t* job,
-                                                  const pappl_pr_options_t* options) {
-  const char* from = "job";
-  std::string style;
+// One setting for this job, as text: the job's own value if it sent one, else
+// the printer's xxx-default from `printer_attrs`. PAPPL only copies a vendor
+// attribute into `options->vendor` when the job itself carried it -- it does
+// not fill in the default the way it does for its standard attributes --
+// hence the second lookup. Empty when neither exists; `from` says which won.
+std::string setting_value(const pappl_pr_options_t* options,
+                          ipp_t* printer_attrs, const char* name,
+                          const char** from) {
   if (const char* value =
-          cupsGetOption(kPrintStyle, options->num_vendor, options->vendor)) {
-    style = value;
-  } else {
-    from = "printer default";
-    ipp_t* attrs = papplPrinterGetDriverAttributes(papplJobGetPrinter(job));
-    if (const char* value = ippGetString(
-            ippFindAttribute(attrs, kPrintStyleDefault, IPP_TAG_ZERO), 0,
-            nullptr)) {
-      style = value;
-    }
-    ippDelete(attrs);
+          cupsGetOption(name, options->num_vendor, options->vendor)) {
+    *from = "job";
+    return value;
   }
+  *from = "printer default";
+  const std::string defname = std::string(name) + "-default";
+  char value[256] = "";
+  ippAttributeString(ippFindAttribute(printer_attrs, defname.c_str(), IPP_TAG_ZERO),
+                     value, sizeof(value));
+  return value;
+}
 
-  const sisterhl2030::ScreenCalibration* screen =
-      sisterhl2030::screen_for_style(style.c_str());
-  if (!screen) {
-    screen = &sisterhl2030::kDefaultScreen;
-    if (!style.empty()) {
-      papplLogJob(job, PAPPL_LOGLEVEL_WARN,
-                  "Unknown print-style '%s' (%s); using '%s'.", style.c_str(),
-                  from, screen->style);
-      return screen;
-    }
+// A boolean setting: "true"/"false" from IPP, "on" from a web form.
+bool setting_bool(const pappl_pr_options_t* options, ipp_t* printer_attrs,
+                  const char* name, bool fallback) {
+  const char* from = nullptr;
+  const std::string value = setting_value(options, printer_attrs, name, &from);
+  if (value == "true" || value == "on") return true;
+  if (value == "false" || value == "off") return false;
+  return fallback;
+}
+
+// An integer setting, or `fallback` when it is missing or not a number.
+int setting_int(const pappl_pr_options_t* options, ipp_t* printer_attrs,
+                const char* name, int fallback) {
+  const char* from = nullptr;
+  const std::string value = setting_value(options, printer_attrs, name, &from);
+  char* end = nullptr;
+  const long parsed = std::strtol(value.c_str(), &end, 10);
+  return value.empty() || *end ? fallback : static_cast<int>(parsed);
+}
+
+// Everything this job prints with. Read per job, never cached, so a default
+// changed in the app, the web UI or with `modify` applies to the very next
+// job without restarting anything.
+JobSettings job_settings(pappl_job_t* job, const pappl_pr_options_t* options) {
+  JobSettings settings;
+  ipp_t* attrs = papplPrinterGetDriverAttributes(papplJobGetPrinter(job));
+
+  const char* from = nullptr;
+  const std::string style = setting_value(options, attrs, kPrintStyle, &from);
+  if (const sisterhl2030::ScreenCalibration* screen =
+          sisterhl2030::screen_for_style(style.c_str())) {
+    settings.screen = screen;
+  } else if (!style.empty()) {
+    papplLogJob(job, PAPPL_LOGLEVEL_WARN,
+                "Unknown print-style '%s' (%s); using '%s'.", style.c_str(),
+                from, settings.screen->style);
+  } else {
     from = "built-in default";
   }
   papplLogJob(job, PAPPL_LOGLEVEL_INFO, "Print style '%s' (%s): %s screen.",
-              screen->style, from, screen->name);
-  return screen;
+              settings.screen->style, from, settings.screen->name);
+
+  settings.toner_save_draft =
+      setting_bool(options, attrs, kTonerSaveDraft, kTonerSaveDraftDefault);
+  settings.toner_save_normal =
+      setting_bool(options, attrs, kTonerSaveNormal, kTonerSaveNormalDefault);
+  settings.toner_save_fine =
+      setting_bool(options, attrs, kTonerSaveFine, kTonerSaveFineDefault);
+
+  settings.ink.midpoint = setting_int(options, attrs, kInkMidpoint,
+                                      sisterhl2030::kInkMidpointDefault);
+  settings.ink.maximum = setting_int(options, attrs, kInkMaximum,
+                                     sisterhl2030::kInkMaximumDefault);
+  if (!sisterhl2030::ink_curve_valid(settings.ink)) {
+    // The app never sends this, but the web UI and `modify` can.
+    const sisterhl2030::InkCurve asked = settings.ink;
+    settings.ink = sisterhl2030::drawable_ink_curve(asked);
+    papplLogJob(job, PAPPL_LOGLEVEL_WARN,
+                "Ink curve %d%%/%d%% is not drawable (the midpoint must be "
+                "above 0 and below the maximum); using %d%%/%d%%.",
+                asked.midpoint, asked.maximum, settings.ink.midpoint,
+                settings.ink.maximum);
+  }
+  papplLogJob(job, PAPPL_LOGLEVEL_INFO,
+              "Toner save draft/normal/fine: %s/%s/%s; ink curve %d%% at "
+              "mid-grey, %d%% at black.",
+              settings.toner_save_draft ? "on" : "off",
+              settings.toner_save_normal ? "on" : "off",
+              settings.toner_save_fine ? "on" : "off", settings.ink.midpoint,
+              settings.ink.maximum);
+  ippDelete(attrs);
+  return settings;
 }
 
 // PAPPL: job is starting. Allocates JobState and opens the encoder stream.
@@ -335,7 +422,7 @@ bool rstartjob(pappl_job_t* job, pappl_pr_options_t* options,
     return true;
   }
 
-  state->screen = job_screen(job, options);
+  state->settings = job_settings(job, options);
   state->stream = funopen(device, nullptr, device_write, nullptr, nullptr);
   if (!state->stream) {
     papplLogJob(job, PAPPL_LOGLEVEL_ERROR, "Unable to open the device stream.");
@@ -366,7 +453,8 @@ bool rstartpage(pappl_job_t* job, pappl_pr_options_t* options,
   }
 
   state->raster_dpi = raster_dpi_of(options);
-  quality_to_params(options->print_quality, state->raster_dpi, &state->params);
+  quality_to_params(options->print_quality, state->raster_dpi, state->settings,
+                    &state->params);
   // PAPPL's PNG/JPEG filters replay the page for every requested copy.
   // Raster streams use the device's copy count instead.
   const char* format = papplJobGetFormat(job);
@@ -464,10 +552,15 @@ bool rendpage(pappl_job_t* job, pappl_pr_options_t* options,
   // physical erosion length per screen drives every mode, and ECONOMODE is no
   // part of it. See "Engine dot transfer" and "Per-screen calibration" in
   // encoder/halftone.h.
-  const sisterhl2030::ScreenCalibration& screen = *state->screen;
+  const sisterhl2030::ScreenCalibration& screen = *state->settings.screen;
   const sisterhl2030::DotTransfer dt =
       sisterhl2030::engine_transfer(screen, grid);
-  const std::vector<uint8_t> transfer = sisterhl2030::dot_transfer_lut(dt);
+  // The user's ink curve goes first: it says how much toner each grey should
+  // ask for, and the calibrated transfer then decides how to lay that down.
+  // At its defaults it is the identity and this is the calibration alone.
+  const std::vector<uint8_t> transfer = sisterhl2030::compose_luts(
+      sisterhl2030::ink_curve_lut(state->settings.ink),
+      sisterhl2030::dot_transfer_lut(dt));
   papplLogJob(job, PAPPL_LOGLEVEL_INFO,
               "%s dot transfer at %dx%d dpi, contrast gain %d/100, "
               "density %d/100, ink limit %d%%: 25%%/50%%/75%% coverage asks "
@@ -918,11 +1011,16 @@ bool driver_cb(pappl_system_t* system, const char* driver_name,
 
   driver_data->media_ready[0] = driver_data->media_default;
 
-  // print-style: see kPrintStyle. PAPPL owns the attribute from here on,
-  // including the default the user stores, which it reloads from its state
-  // file after this callback has set the built-in one.
-  driver_data->num_vendor = 1;
+  // The settings: see kPrintStyle and its neighbours. PAPPL owns them from
+  // here on, including the defaults the user stores, which it reloads from
+  // its state file after this callback has set the built-in ones.
+  driver_data->num_vendor = 6;
   driver_data->vendor[0] = kPrintStyle;
+  driver_data->vendor[1] = kTonerSaveDraft;
+  driver_data->vendor[2] = kTonerSaveNormal;
+  driver_data->vendor[3] = kTonerSaveFine;
+  driver_data->vendor[4] = kInkMidpoint;
+  driver_data->vendor[5] = kInkMaximum;
   const char* styles[sizeof(sisterhl2030::kScreens) /
                      sizeof(sisterhl2030::kScreens[0])];
   for (size_t i = 0; i < sizeof(styles) / sizeof(styles[0]); ++i) {
@@ -934,7 +1032,29 @@ bool driver_cb(pappl_system_t* system, const char* driver_name,
                 static_cast<int>(sizeof(styles) / sizeof(styles[0])),
                 nullptr, styles);
   ippAddString(*driver_attrs, IPP_TAG_PRINTER, IPP_TAG_KEYWORD,
-               kPrintStyleDefault, nullptr, sisterhl2030::kDefaultScreen.style);
+               "print-style-default", nullptr,
+               sisterhl2030::kDefaultScreen.style);
+
+  const struct {
+    const char* name;
+    bool value;
+  } toner_save[] = {{kTonerSaveDraft, kTonerSaveDraftDefault},
+                    {kTonerSaveNormal, kTonerSaveNormalDefault},
+                    {kTonerSaveFine, kTonerSaveFineDefault}};
+  for (const auto& setting : toner_save) {
+    const std::string name = setting.name;
+    ippAddBoolean(*driver_attrs, IPP_TAG_PRINTER, (name + "-supported").c_str(), 1);
+    ippAddBoolean(*driver_attrs, IPP_TAG_PRINTER, (name + "-default").c_str(),
+                  setting.value ? 1 : 0);
+  }
+  // The midpoint's range cannot depend on the maximum here; job_settings
+  // catches a midpoint at or above it.
+  ippAddRange(*driver_attrs, IPP_TAG_PRINTER, "ink-midpoint-supported", 1, 99);
+  ippAddInteger(*driver_attrs, IPP_TAG_PRINTER, IPP_TAG_INTEGER,
+                "ink-midpoint-default", sisterhl2030::kInkMidpointDefault);
+  ippAddRange(*driver_attrs, IPP_TAG_PRINTER, "ink-maximum-supported", 1, 100);
+  ippAddInteger(*driver_attrs, IPP_TAG_PRINTER, IPP_TAG_INTEGER,
+                "ink-maximum-default", sisterhl2030::kInkMaximumDefault);
 
   return true;
 }

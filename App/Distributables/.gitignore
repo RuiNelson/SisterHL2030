@@ -1,0 +1,3 @@
+# Written by sdbundler, as Distribute.yaml says. Ignores everything, so that the directory stays empty.
+*
+!.gitignore

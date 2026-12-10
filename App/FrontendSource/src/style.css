@@ -1,0 +1,72 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+
+/* Placeholder style: legible in light and dark, and nothing more. The real design comes later. */
+
+:root {
+  color-scheme: light dark;
+  font: 13px system-ui, -apple-system, sans-serif;
+}
+
+body {
+  margin: 0;
+}
+
+main {
+  padding: 16px 20px;
+}
+
+h1 {
+  font-size: 20px;
+  margin: 0 0 12px;
+}
+
+h2 {
+  font-size: 15px;
+  margin: 16px 0 8px;
+}
+
+dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 12px;
+  margin: 0 0 8px;
+}
+
+dt {
+  opacity: 0.6;
+}
+
+dd {
+  margin: 0;
+}
+
+fieldset {
+  border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+  border-radius: 6px;
+  margin: 0 0 10px;
+  padding: 8px 12px;
+}
+
+fieldset label {
+  display: block;
+  margin: 4px 0;
+}
+
+input[type='range'] {
+  display: block;
+  width: 100%;
+}
+
+.buttons {
+  display: flex;
+  gap: 8px;
+}
+
+.hint,
+.activity {
+  opacity: 0.6;
+}
+
+.error {
+  color: #d93a3a;
+}

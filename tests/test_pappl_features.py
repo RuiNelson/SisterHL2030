@@ -4,7 +4,8 @@
 No hardware. Starts a throwaway sister-printer-app, submits test_fixtures/flag.png
 at draft/normal/high, and checks the PJL envelope plus that the page was
 dithered (mixed bytes). Then checks print-style: Pencil by default, Newspaper
-per job and as a stored default, and that default surviving a restart.
+per job and as a stored default, and that default surviving a restart; and
+the other settings: toner saving per mode, and the user's ink curve.
 Exit non-zero on failure.
 """
 
@@ -294,6 +295,85 @@ def check_print_style(work, ipp_port, env, procs, normal_job):
     return failures
 
 
+def black_pixels(prn, work):
+    """How many pixels a captured job paints black."""
+    pbm = work / "count.pbm"
+    subprocess.check_output([sys.executable, str(DECODE), str(prn), str(pbm)],
+                            text=True)
+    data = pbm.read_bytes()
+    # Skip the P4 header: magic, width, height, each followed by whitespace.
+    pos, fields = 2, 0
+    while fields < 2:
+        while data[pos:pos + 1].isspace():
+            pos += 1
+        while not data[pos:pos + 1].isspace():
+            pos += 1
+        fields += 1
+    return sum(bin(b).count("1") for b in data[pos + 1:])
+
+
+def check_settings(work, ipp_port):
+    """toner-save-* picks ECONOMODE per mode; ink-* reshapes the toner."""
+    failures = 0
+    current = work / "current.prn"
+    log = work / "server.log"
+    uri = f"ipp://127.0.0.1:{ipp_port}/ipp/print/preview"
+
+    def submit(*options):
+        data = submit_capture(ipp_port, current, options)
+        return data, data.decode("latin-1", "replace")
+
+    # Per job: Normal without toner saving.
+    _, text = submit("print-quality=4", "toner-save-normal=false")
+    if "ECONOMODE = OFF" not in text:
+        print("FAIL: settings: toner-save-normal=false still sent ECONOMODE ON",
+              file=sys.stderr)
+        failures += 1
+
+    # As a stored default: Fine with toner saving.
+    subprocess.check_call(
+        [str(APP), "modify", "-u", uri, "-o", "toner-save-fine-default=true"],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    _, text = submit("print-quality=5")
+    if "ECONOMODE = ON" not in text:
+        print("FAIL: settings: toner-save-fine-default=true did not reach "
+              "the Fine job", file=sys.stderr)
+        failures += 1
+
+    # The ink curve: a lower maximum paints less of the page black.
+    baseline, _ = submit("print-quality=4")
+    lighter, _ = submit("print-quality=4", "ink-midpoint=20", "ink-maximum=40")
+    (work / "baseline.prn").write_bytes(baseline)
+    (work / "lighter.prn").write_bytes(lighter)
+    full = black_pixels(work / "baseline.prn", work)
+    less = black_pixels(work / "lighter.prn", work)
+    if not less < 0.8 * full:
+        print(f"FAIL: settings: ink-maximum=40 painted {less} black pixels "
+              f"against {full} at the default", file=sys.stderr)
+        failures += 1
+
+    # A midpoint at or above the maximum cannot be drawn: the driver says so
+    # and draws a straight line to the maximum instead.
+    subprocess.check_call(
+        [str(APP), "modify", "-u", uri, "-o", "ink-midpoint-default=70",
+         "-o", "ink-maximum-default=40"],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    mark = log.stat().st_size
+    submit("print-quality=4")
+    tail = log.read_text(errors="replace")[mark:]
+    if "Ink curve 70%/40% is not drawable" not in tail or \
+            "using 20%/40%" not in tail:
+        print("FAIL: settings: an undrawable ink curve was not replaced by a "
+              "straight line", file=sys.stderr)
+        failures += 1
+
+    if failures == 0:
+        print(f"ok settings: toner save per mode, per job and as a default; "
+              f"ink-maximum=40 painted {less} of {full} black pixels; an "
+              f"undrawable curve became a line")
+    return failures
+
+
 def main():
     failures = 0
     if not APP.is_file():
@@ -426,6 +506,7 @@ def main():
         if normal_job.is_file():
             failures += check_print_style(work, ipp_port, env, procs,
                                           normal_job.read_bytes())
+            failures += check_settings(work, ipp_port)
     finally:
         stop()
 

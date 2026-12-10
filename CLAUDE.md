@@ -83,19 +83,41 @@ only, with no file on disk, no SDK stub and no headers, so `ld` answers
 `--with-tls=gnutls|libressl|openssl` with no "none", even though the app
 passes `PAPPL_SOPTIONS_NO_TLS` and never serves https.
 
-Every build carries both halftone screens, and the choice is made **per
-job**, not at configure time: `print-style` is a PAPPL vendor attribute,
-`pencil` (Atkinson, the default) or `newspaper` (`AM45`, the clustered-dot
-45° ordered dither in `src/encoder/halftone.cc`). `job_screen()` in
-`sister_app.cpp` takes the job's own value if it sent one, else the
-printer's `print-style-default`, else Pencil — PAPPL copies only
-job-supplied vendor attributes into `options->vendor`, so the second lookup
-is not optional. PAPPL keeps the default in its state file, shows it on the
-web UI's Printing Defaults page, and accepts it from `modify`; nothing needs
-a restart. `rastertosisterhl2030` takes the same keyword as a CUPS option.
-`sister-preview` always renders both screens side by side.
-`SISTER_HALFTONE_SCREEN` is gone; an old build tree that still has it in
-its cache gets one warning and the entry is dropped.
+The driver's settings are six PAPPL **vendor attributes**, resolved **per
+job** by `job_settings()` in `sister_app.cpp`:
+
+| Attribute | Values | Default | What it does |
+|---|---|---|---|
+| `print-style` | `pencil`, `newspaper` | `pencil` | Atkinson or `AM45`, the clustered-dot 45° ordered dither in `src/encoder/halftone.cc` |
+| `toner-save-draft` | boolean | true | PJL `ECONOMODE` in Draft |
+| `toner-save-normal` | boolean | true | … in Normal |
+| `toner-save-fine` | boolean | false | … in Fine |
+| `ink-midpoint` | 1–99 | 50 | percent of black that mid-grey asks for |
+| `ink-maximum` | 1–100 | 100 | percent of black that black asks for |
+
+Each comes from the job's own attribute if it sent one, else the printer's
+`xxx-default`, else the built-in default — PAPPL copies only job-supplied
+vendor attributes into `options->vendor`, so the second lookup is not
+optional. PAPPL keeps the defaults in its state file, shows them on the web
+UI's Printing Defaults page, and accepts them from `modify` and from the
+app's Set-Printer-Attributes; nothing needs a restart.
+`rastertosisterhl2030` takes the same names and defaults as CUPS options, so
+the reference path still makes the same bits. `sister-preview` always
+renders both screens side by side. `SISTER_HALFTONE_SCREEN` is gone; an old
+build tree that still has it in its cache gets one warning and the entry is
+dropped.
+
+The ink curve (`InkCurve` in `halftone.h`) is the **user's preference, not
+a calibration**: x → maximum · x^g through 50 % → midpoint, composed
+*before* the dot transfer table, so the darkness model and the screen's ink
+limit still apply on top. Its defaults are the exact identity
+(`ink_curve_lut` short-circuits them), which is what keeps an untouched
+printer byte-identical to the calibration. PAPPL can't tie the midpoint's
+range to the maximum, so a midpoint at or above the maximum can be stored;
+`drawable_ink_curve()` turns it into a straight line to the maximum, in the
+daemon and the filter alike. Never use it to fix a darkness problem: that is
+the suppression length, measured on paper. The toner-save flags only choose
+what PJL says — see "ECONOMODE is not an input to the darkness model".
 
 Through 1.1.x each style was its own build and its own `.pkg`. The old binary
 names only the screen it was built with, so the installers tell a
@@ -120,7 +142,8 @@ rather than a minor one. To cut a release: bump `project(sisterhl2030 VERSION �
 `CMakeLists.txt`, update this file if the example version string above is
 now stale, rebuild the three packages with
 `Scripts/build_distribution_packages.sh` (it compiles `sister-printer-app`
-once per architecture and joins them with `lipo`),
+once per architecture and joins them with `lipo`, and builds the app; see
+"The app"),
 commit, then tag the commit `vMAJOR.MINOR.PATCH` (e.g. `v0.9.2`) with
 `git tag`. The tag is what `gh release create` attaches the three `.pkg`
 files from `distrib/` to.
@@ -381,9 +404,41 @@ python3 Scripts/_fake_printer.py 9199 --toner=low &
   printing), `sister-status`.
 
 Quality mapping lives in `requested_resolution()` in the filter and
-`write_page_header()` in `job.cc`: draft = 300 dpi + ECONOMODE ON, normal =
-600 dpi + ECONOMODE ON, high = `RAS1200MODE = TRUE` with `RESOLUTION = 600`
-and ECONOMODE OFF.
+`write_page_header()` in `job.cc`: draft = 300 dpi, normal = 600 dpi, high =
+`RAS1200MODE = TRUE` with `RESOLUTION = 600`. ECONOMODE follows the
+`toner-save-*` settings, by default ON for draft and normal and OFF for high.
+
+## The app
+
+`App/` is the Sister HL2030 app, a SwiftDuet (macOS 14) package with a
+Vite/React-TS page in a static cassette; `App/README.md` has its layout and
+`App/Scripts/README.md` its scripts. It **never runs as root and never
+installs anything**: it reads `/Library/Printers/SisterHL2030/VERSION`, and
+reads and writes the six settings over IPP on `127.0.0.1:8631` with its own
+small encoder (`App/Sources/SisterHL2030/Model/IPP.swift`), which PAPPL
+accepts from any local user without authentication. Installing and removing
+stay the packages' job: `InstallSisterDrivers.pkg` has a second component,
+`com.ruinelson.sisterhl2030.pkg.app`, that puts the app in `/Applications`,
+and the uninstall scripts delete it. The distribution selects that
+component only on macOS 14 or later, so the driver still installs from 11.
+Its component plist sets `BundleIsRelocatable` to false; without that,
+Installer.app "upgrades" any other copy of the bundle it finds on the disk
+and leaves `/Applications` empty.
+
+`Scripts/build_distribution_packages.sh` builds the app universal with
+`sdbundler`, from a copy of `App/Distribute.yaml` whose `Version` is the
+driver's (`#GitTag` would read the previous release, since packages are
+built before the tag), and signs it with the binaries' identity. So the
+packaging script now also needs `sdgen`, `sdcassette`, `sdbundler` and
+`npm` on the `PATH`, and it rewrites the committed
+`App/Sources/SDBundlerMailbox/AppIdentity.swift` with that version.
+
+The app treats a daemon whose answer lacks `print-style-default` as too old
+for the settings rather than showing defaults it doesn't have. `swift test`
+in `App/` starts `build/sister-printer-app` on a free port, with its state
+in a temporary directory, and round-trips all six settings through the
+app's client; it skips that suite until the driver is built with
+`SISTER_WITH_PAPPL`.
 
 ## Calibrating darkness
 

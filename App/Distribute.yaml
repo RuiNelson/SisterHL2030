@@ -1,0 +1,25 @@
+# The profiles of sdbundler, which makes the Sister HL2030 app, with Scripts/Distribute.py or with:
+#
+#     sdbundler -p Mac -o Distributables
+#
+# The page must be compiled and packed into the cassette first, which Scripts/Distribute.py does.
+#
+# Base is virtual: it has no format, and only gives the others what they share.
+
+Base:
+  AppID: com.ruinelson.sisterhl2030.app
+  Name: Sister HL2030
+  # From git for a build by hand. Scripts/build_distribution_packages.sh, which puts the app in
+  # InstallSisterDrivers.pkg, replaces it with the driver's own version, since they ship together.
+  Version: "#GitTag-#GitCommit"
+  Copyright: © 2026 Rui Nelson
+  # A PNG of 1024 by 1024 pixels, from which each format makes its icon.
+  Icon: Artwork/Icon/Icon.png
+
+"Mac: Base":
+  MacOSAppBundle:
+    Category: public.app-category.utilities
+    InfoPlist:
+      # The settings go to the printer application over plain HTTP on this Mac, port 8631.
+      NSAppTransportSecurity:
+        NSAllowsLocalNetworking: true

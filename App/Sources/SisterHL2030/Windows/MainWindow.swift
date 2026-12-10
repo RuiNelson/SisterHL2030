@@ -1,0 +1,133 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import SwiftDuet
+
+/// The app's only window: where the driver stands on this Mac, and the printer's settings.
+///
+/// It never needs an administrator: the settings go to the printer application over IPP on this Mac, which accepts
+/// them from any local user, as its own web page does.
+@Exposed("/FrontendSource/src/bridge/MainWindow.ts")
+final class MainWindow: Window {
+    /// What the page shows.
+    struct View: Codable, Equatable {
+        /// The driver on this Mac.
+        let driver: DriverState
+        /// The printer's settings, when the printer application answers with them.
+        let settings: PrinterSettings?
+        /// What the app is doing, while it does it, such as "Saving the settings…".
+        let activity: String?
+        /// The outcome of the last action, or why the settings can't be read.
+        let message: String?
+        /// Whether `message` reports a failure.
+        let failed: Bool
+    }
+
+    /// What the page shows, which changes as the app learns about the driver and acts on it.
+    @Tell var view = View(
+        driver: .unknown,
+        settings: nil,
+        activity: "Looking for the driver…",
+        message: nil,
+        failed: false
+    )
+
+    /// The printer application's printer.
+    private let client = IPPClient.sister
+    /// The driver as last seen.
+    private var driver = DriverState.unknown
+    /// The settings as last read.
+    private var settings: PrinterSettings?
+    /// What the app is doing now.
+    private var activity: String?
+    /// The last outcome, and whether it was a failure.
+    private var message: (text: String, failed: Bool)?
+
+    override var page: any Page {
+        frontendPage("main.html")
+    }
+
+    /// Creates the window, in the middle of the screen, and starts looking for the driver.
+    init() {
+        super.init(title: "Sister HL2030", size: Size(width: 520, height: 640), position: .center)
+        refresh()
+    }
+
+    /// Looks at the driver and reads the settings again.
+    @Invocable func refresh() {
+        message = nil
+        Task { await reload() }
+    }
+
+    /// Stores new settings as the printer's defaults. The next page printed uses them.
+    ///
+    /// - Parameter settings: The settings, all of them.
+    @Invocable func apply(settings: PrinterSettings) {
+        guard settings.isDrawable else {
+            message = ("The ink at mid-grey must be above 0 % and below the ink at black.", true)
+            publish()
+            return
+        }
+        activity = "Saving the settings…"
+        publish()
+        Task {
+            do throws(IPPError) {
+                _ = try await client.setAttributes(settings.attributes)
+                message = ("The settings are saved. The next page printed uses them.", false)
+            } catch {
+                message = ("The settings couldn't be saved: \(Self.describe(error)).", true)
+            }
+            await reload()
+        }
+    }
+
+    /// Reads the driver's state and the settings, and shows them.
+    private func reload() async {
+        driver = DriverState.unknown
+        driver.installedVersion = DriverState.installedVersion()
+        do throws(IPPError) {
+            let response = try await client.getAttributes(PrinterSettings.attributeNames)
+            driver.daemonRunning = true
+            driver.printerRegistered = true
+            // A driver from before the settings answers without them: showing the defaults would claim settings
+            // it doesn't have, such as Pencil for a Newspaper-style build.
+            driver.settingsSupported = response.values("print-style-default") != nil
+            settings = driver.settingsSupported ? PrinterSettings(response: response) : nil
+        } catch {
+            settings = nil
+            switch error {
+            case .unreachable:
+                break
+            case .http(404), .status(IPPMessage.notFound, _):
+                driver.daemonRunning = true
+            case .http, .status, .malformed:
+                driver.daemonRunning = true
+                if message == nil {
+                    message = ("The driver answered, but not with its settings: \(Self.describe(error)).", true)
+                }
+            }
+        }
+        activity = nil
+        publish()
+    }
+
+    /// Shows the state as it is now.
+    private func publish() {
+        view = View(
+            driver: driver,
+            settings: settings,
+            activity: activity,
+            message: message?.text,
+            failed: message?.failed ?? false
+        )
+    }
+
+    /// An IPP failure in a few words.
+    private static func describe(_ error: IPPError) -> String {
+        switch error {
+        case let .unreachable(reason): "the driver isn't answering (\(reason))"
+        case let .http(status): "HTTP \(status)"
+        case .malformed: "its answer wasn't IPP"
+        case let .status(code, text): text ?? String(format: "IPP status 0x%04X", code)
+        }
+    }
+}

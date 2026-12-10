@@ -53,9 +53,20 @@ quality modes, AirPrint, supply levels — is identical either way.
   documents, line art, small text, and color graphics: the pattern is
   clearer on this printer, at the cost of a coarser look on photos.
 
-To switch, open the driver's own page at <http://localhost:8631/> on the Mac
-the printer is plugged into, choose the printer, then **Printing Defaults**,
-and change **Print style**. The next page you print uses it.
+To switch, open **Sister HL2030** from Applications on the Mac the printer is
+plugged into; the installer puts it there on macOS 14 or later, and it needs
+no administrator password. On any version, the driver's own page at
+<http://localhost:8631/> does the same: choose the printer, then **Printing
+Defaults**, and change **Print style**. The next page you print uses it.
+
+Both have the other settings too:
+
+* **Toner save in Draft, Normal and Fine**: whether each quality mode uses
+  the printer's own toner saving. Out of the box, Draft and Normal do and
+  Fine does not.
+* **Ink at mid-grey** and **Ink at black**: how much toner a 50 % grey and
+  full black ask for, in percent; white always gets none. Out of the box
+  they are 50 and 100, which prints exactly as the driver is calibrated.
 
 Not sure which? Pencil style is the one this driver has always shipped
 with — reach for Newspaper style if what you print is mostly documents,
@@ -99,7 +110,8 @@ awake, other Macs, iPhones, and iPads on the same network see it as
 ### Uninstalling
 
 Double-click **`UninstallSisterDrivers.pkg`** from the same release. It
-removes the driver, its background service, and the printer queue.
+removes the driver, its background service, the printer queue, and the
+Sister HL2030 app.
 
 ## What you get
 

@@ -1,6 +1,7 @@
 #!/bin/bash
 # Build the three .pkg installers in distrib/:
-#   InstallSisterDrivers.pkg    - native universal (arm64 + x86_64) driver
+#   InstallSisterDrivers.pkg    - native universal (arm64 + x86_64) driver,
+#                                 and the Sister HL2030 app in /Applications
 #   UninstallSisterDrivers.pkg  - removes it
 #   UninstallBrotherDrivers.pkg - removes the official Intel Brother package
 #
@@ -29,7 +30,12 @@
 #
 # The install package gets a distribution wrapper with a localized welcome
 # pane (resources-install/*.lproj), so Installer.app shows it first in the
-# user's language.
+# user's language. It holds two components: the driver, and the Sister
+# HL2030 app (App/), which changes the driver's settings with no
+# administrator. The app needs macOS 14, as SwiftDuet does, so the
+# distribution installs it only there; the driver still runs from macOS 11.
+# Building the app needs SwiftDuet's tools (sdgen, sdcassette, sdbundler) and
+# Node.js on the PATH: see App/README.md.
 #
 # Not a novice-facing script: run it by hand from a Terminal to produce
 # the packages that get handed out. Signing identities and the notarization
@@ -340,10 +346,61 @@ pkgbuild_signed \
   --scripts "$DISTRIB/scripts-install" \
   "$DISTRIB/component-install.pkg"
 
-# Wraps the component in a distribution package so Installer.app shows a
+# The app, built universal by sdbundler with the driver's version, then
+# signed like the binaries above. It runs as the user who opens it and talks
+# to the daemon over IPP on 127.0.0.1, so nothing in it needs root.
+for tool in sdgen sdcassette sdbundler npm; do
+  if ! command -v "$tool" >/dev/null 2>&1; then
+    echo "$tool is not on the PATH. The Sister HL2030 app needs SwiftDuet's" >&2
+    echo "tools and Node.js to build: see App/README.md." >&2
+    exit 1
+  fi
+done
+echo "Building the Sister HL2030 app ($VERSION)…"
+APP_SRC="$ROOT/App"
+python3 "$APP_SRC/Scripts/BuildFrontend.py"
+sdcassette pack "$APP_SRC/Sources/Frontend" \
+  --output "$APP_SRC/Sources/FrontendCassette/Main.cassette" \
+  --c-source --name Main --force
+# The app's version is the driver's, not the last git tag that #GitTag would
+# read: a release builds its packages before it is tagged. The profile goes
+# beside the real one, since its paths are the package's.
+app_profile="$APP_SRC/.ReleaseDistribute.yaml"
+sed "s/^  Version: .*/  Version: \"$VERSION\"/" "$APP_SRC/Distribute.yaml" > "$app_profile"
+( cd "$APP_SRC" && sdbundler Package.swift .ReleaseDistribute.yaml -p Mac -o Distributables --force )
+rm -f "$app_profile"
+APP_ROOT="$DISTRIB/root-app"
+APP_PATH="$APP_ROOT/Applications/Sister HL2030.app"
+rm -rf "$APP_ROOT"
+mkdir -p "$APP_ROOT/Applications"
+ditto "$APP_SRC/Distributables/Sister HL2030.app" "$APP_PATH"
+if [ "$SIGNED" = 1 ]; then
+  echo "Signing the app for notarization…"
+else
+  echo "Ad-hoc signing the app (unsigned build)…"
+fi
+sign_binary "$APP_PATH"
+codesign --verify --strict "$APP_PATH"
+
+# Not relocatable: by default Installer.app looks for another copy of a
+# bundle with the same identifier anywhere on the disk and "upgrades" that
+# one instead, which would leave /Applications without the app.
+pkgbuild --analyze --root "$APP_ROOT" "$DISTRIB/component-app.plist" >/dev/null
+plutil -replace 0.BundleIsRelocatable -bool NO "$DISTRIB/component-app.plist"
+echo "Building the app component ($VERSION)…"
+pkgbuild_signed \
+  --root "$APP_ROOT" \
+  --component-plist "$DISTRIB/component-app.plist" \
+  --identifier com.ruinelson.sisterhl2030.pkg.app \
+  --version "$VERSION" \
+  --install-location / \
+  "$DISTRIB/component-app.pkg"
+
+# Wraps the components in a distribution package so Installer.app shows a
 # welcome pane first (connect the printer, uninstall Brother's drivers, the
-# two print styles). The pane text is localized via .lproj folders, picked
-# automatically to match the user's language.
+# two print styles), and installs the app only on macOS 14 or later. The
+# pane text is localized via .lproj folders, picked automatically to match
+# the user's language.
 echo "Building InstallSisterDrivers.pkg ($VERSION)…"
 dist_xml="$(cat "$ROOT/distrib/distribution-install.xml.in")"
 dist_xml="${dist_xml//@VERSION@/$VERSION}"

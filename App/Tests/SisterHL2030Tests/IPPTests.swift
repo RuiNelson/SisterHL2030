@@ -1,0 +1,100 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import Foundation
+@testable import SisterHL2030
+import Testing
+
+/// The IPP encoding, against bytes written out by hand from RFC 8010.
+struct IPPTests {
+    @Test func encodesARequestAsRFC8010LaysItOut() {
+        let message = IPPMessage(code: IPPMessage.getPrinterAttributes, requestID: 7, attributes: [
+            IPPAttribute(
+                group: IPPTag.operationAttributes,
+                name: "attributes-charset",
+                values: [.string(tag: IPPTag.charset, "utf-8")]
+            ),
+            IPPAttribute(
+                group: IPPTag.printerAttributes,
+                name: "ab",
+                values: [.boolean(true), .integer(-2)]
+            ),
+        ])
+        var expected = Data([0x02, 0x00, 0x00, 0x0B, 0x00, 0x00, 0x00, 0x07, 0x01])
+        expected += Data([0x47, 0x00, 0x12]) + Data("attributes-charset".utf8) + Data([0x00, 0x05]) + Data("utf-8".utf8)
+        expected += Data([0x04])
+        expected += Data([0x22, 0x00, 0x02]) + Data("ab".utf8) + Data([0x00, 0x01, 0x01])
+        // The second value goes under an empty name.
+        expected += Data([0x21, 0x00, 0x00, 0x00, 0x04, 0xFF, 0xFF, 0xFF, 0xFE])
+        expected += Data([0x03])
+        #expect(message.encoded() == expected)
+    }
+
+    @Test func decodesWhatItEncodes() throws {
+        let message = IPPMessage(code: 0x0000, requestID: 42, attributes: [
+            IPPAttribute(
+                group: IPPTag.operationAttributes,
+                name: "status-message",
+                values: [.string(tag: IPPTag.text, "successful-ok")]
+            ),
+            IPPAttribute(
+                group: IPPTag.printerAttributes,
+                name: "print-style-supported",
+                values: [.string(tag: IPPTag.keyword, "pencil"), .string(tag: IPPTag.keyword, "newspaper")]
+            ),
+            IPPAttribute(group: IPPTag.printerAttributes, name: "ink-maximum-supported", values: [.range(1, 100)]),
+            IPPAttribute(group: IPPTag.printerAttributes, name: "printer-state", values: [.enumeration(3)]),
+        ])
+        let decoded = try IPPMessage.decode(message.encoded())
+        #expect(decoded == message)
+        #expect(decoded.succeeded)
+        #expect(decoded.values("print-style-supported")?.map(\.text) == ["pencil", "newspaper"])
+    }
+
+    @Test func refusesATruncatedMessage() {
+        let bytes = IPPMessage(code: 0, requestID: 1, attributes: [
+            IPPAttribute(group: IPPTag.printerAttributes, name: "x", values: [.integer(1)]),
+        ]).encoded()
+        #expect(throws: IPPError.malformed) {
+            try IPPMessage.decode(bytes.dropLast(3))
+        }
+    }
+
+    @Test func readsTheSettingsAndFallsBackToTheDefaults() {
+        let response = IPPMessage(code: 0, requestID: 1, attributes: [
+            IPPAttribute(
+                group: IPPTag.printerAttributes,
+                name: "print-style-default",
+                values: [.string(tag: IPPTag.keyword, "newspaper")]
+            ),
+            IPPAttribute(group: IPPTag.printerAttributes, name: "toner-save-fine-default", values: [.boolean(true)]),
+            IPPAttribute(group: IPPTag.printerAttributes, name: "ink-maximum-default", values: [.integer(80)]),
+        ])
+        let settings = PrinterSettings(response: response)
+        #expect(settings.style == .newspaper)
+        #expect(settings.tonerSaveFine)
+        #expect(settings.inkMaximum == 80)
+        // Absent from the response: the driver's defaults.
+        #expect(settings.tonerSaveDraft == PrinterSettings.defaults.tonerSaveDraft)
+        #expect(settings.inkMidpoint == PrinterSettings.defaults.inkMidpoint)
+    }
+
+    @Test func writesEverySettingItReads() throws {
+        var settings = PrinterSettings.defaults
+        settings.style = .newspaper
+        settings.tonerSaveNormal = false
+        settings.inkMidpoint = 35
+        settings.inkMaximum = 90
+        let echoed = IPPMessage(code: 0, requestID: 1, attributes: settings.attributes)
+        #expect(PrinterSettings(response: try IPPMessage.decode(echoed.encoded())) == settings)
+        #expect(Set(settings.attributes.map(\.name)) == Set(PrinterSettings.attributeNames))
+    }
+
+    @Test func knowsWhichInkCurvesTheDriverCanDraw() {
+        var settings = PrinterSettings.defaults
+        #expect(settings.isDrawable)
+        settings.inkMidpoint = settings.inkMaximum
+        #expect(!settings.isDrawable)
+        settings.inkMidpoint = 0
+        #expect(!settings.isDrawable)
+    }
+}

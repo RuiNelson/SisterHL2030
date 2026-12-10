@@ -534,6 +534,50 @@ int main() {
       expect(&sisterhl2030::kDefaultScreen == &sisterhl2030::kAtkinsonScreen,
              "a printer with no stored style keeps printing Pencil style");
 
+      // The user's ink curve: identity untouched, and every legal setting
+      // keeps zero at zero, hits its two points and never inverts a ramp.
+      using sisterhl2030::InkCurve;
+      using sisterhl2030::ink_curve_lut;
+      const std::vector<uint8_t> untouched = ink_curve_lut(InkCurve{});
+      bool identity = true;
+      for (int i = 0; i < 256; ++i) {
+        identity = identity && untouched[static_cast<size_t>(i)] == i;
+      }
+      expect(identity, "the default ink curve changes nothing");
+      bool shaped = true;
+      for (int maximum : {20, 60, 100}) {
+        for (int midpoint = 1; midpoint < maximum; midpoint += 7) {
+          const std::vector<uint8_t> t = ink_curve_lut(InkCurve{midpoint, maximum});
+          shaped = shaped && t[0] == 0 &&
+                   std::abs(t[255] - std::lround(maximum * 2.55)) <= 1 &&
+                   std::abs(t[128] - std::lround(midpoint * 2.55)) <= 2;
+          for (size_t i = 1; i < 256; ++i) {
+            shaped = shaped && t[i] >= t[i - 1];
+          }
+        }
+      }
+      expect(shaped, "every ink curve starts at 0, passes its midpoint, ends "
+                     "at its maximum and only rises");
+      expect(!sisterhl2030::ink_curve_valid(InkCurve{60, 60}) &&
+                 !sisterhl2030::ink_curve_valid(InkCurve{0, 100}) &&
+                 !sisterhl2030::ink_curve_valid(InkCurve{50, 101}) &&
+                 ink_curve_lut(InkCurve{70, 40}) == untouched,
+             "a midpoint not below the maximum is refused, as the identity");
+      const InkCurve line = sisterhl2030::drawable_ink_curve(InkCurve{70, 40});
+      expect(line.maximum == 40 && line.midpoint == 20 &&
+                 sisterhl2030::drawable_ink_curve(InkCurve{30, 80}).midpoint == 30 &&
+                 sisterhl2030::drawable_ink_curve(InkCurve{5, 1}).maximum ==
+                     sisterhl2030::kInkMaximumDefault,
+             "an undrawable curve becomes a straight line to its maximum");
+      const std::vector<uint8_t> darker = ink_curve_lut(InkCurve{30, 80});
+      const std::vector<uint8_t> transfer = dot_transfer_lut(engine_transfer(
+          sisterhl2030::kAtkinsonScreen, sisterhl2030::device_grid(600)));
+      const std::vector<uint8_t> both =
+          sisterhl2030::compose_luts(darker, transfer);
+      expect(both[200] == transfer[darker[200]] &&
+                 sisterhl2030::compose_luts(untouched, transfer) == transfer,
+             "the ink curve runs before the calibrated transfer");
+
       // ECONOMODE is the printer's business, not the halftone's: it must not
       // reach the darkness model at all. DotTransfer no longer has a term for
       // it, so the check that keeps it out is that one grid gives one curve --

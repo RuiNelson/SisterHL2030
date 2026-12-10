@@ -1,0 +1,15 @@
+# SwiftPM's build, and the state that Xcode keeps for the package
+/.build
+/.swiftpm
+Package.resolved
+
+# sdbundler's build, beside SwiftPM's
+/.bundlerBuild
+
+# Written by swift-build on Windows beside the package, besides the one in the resource bundle
+/Info.plist
+
+.DS_Store
+
+# The release profile Scripts/build_distribution_packages.sh writes for a moment, with the driver's version
+/.ReleaseDistribute.yaml

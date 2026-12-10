@@ -62,6 +62,22 @@ std::string option_value(const char* options, const char* key) {
   return {};
 }
 
+// A true/false option, the printer application's toner-save-* vocabulary.
+bool option_bool(const char* options, const char* key, bool fallback) {
+  const std::string v = option_value(options, key);
+  if (v == "true" || v == "on" || v == "yes") return true;
+  if (v == "false" || v == "off" || v == "no") return false;
+  return fallback;
+}
+
+// An integer option, or `fallback` when it is missing or not a number.
+int option_int(const char* options, const char* key, int fallback) {
+  const std::string v = option_value(options, key);
+  char* end = nullptr;
+  const long parsed = std::strtol(v.c_str(), &end, 10);
+  return v.empty() || *end ? fallback : static_cast<int>(parsed);
+}
+
 // CUPS MediaType string or cupsMediaType enum → PJL MEDIATYPE. The string
 // wins when present; the numeric fallback is the cupsMediaType table.
 std::string pjl_media(const char* media_type, unsigned cups_media) {
@@ -165,8 +181,8 @@ int pjl_resolution(const cups_page_header2_t& h) {
   return 300;
 }
 
-// Quality: draft=300 dpi, normal=600 dpi, high=HQ1200.
-// Draft and Normal also set ECONOMODE; Best (HQ1200) uses full toner.
+// Quality: draft=300 dpi, normal=600 dpi, high=HQ1200. Whether each one
+// also sets ECONOMODE is the toner-save-* options in main().
 int requested_resolution(const char* options, const cups_page_header2_t& h) {
   std::string q = upper(option_value(options, "print-quality"));
   if (q.empty()) {
@@ -307,6 +323,23 @@ int main(int argc, char* argv[]) {
   }
   const sisterhl2030::ScreenCalibration& screen = *screen_for_job;
 
+  // The printer application's other settings, under the same names and with
+  // the same defaults, so this reference path keeps making the same bits.
+  const bool toner_save_draft = option_bool(options, "toner-save-draft", true);
+  const bool toner_save_normal = option_bool(options, "toner-save-normal", true);
+  const bool toner_save_fine = option_bool(options, "toner-save-fine", false);
+  sisterhl2030::InkCurve ink;
+  ink.midpoint = option_int(options, "ink-midpoint", ink.midpoint);
+  ink.maximum = option_int(options, "ink-maximum", ink.maximum);
+  if (!sisterhl2030::ink_curve_valid(ink)) {
+    const sisterhl2030::InkCurve asked = ink;
+    ink = sisterhl2030::drawable_ink_curve(asked);
+    std::fprintf(stderr,
+                 "WARNING: ink curve %d%%/%d%% is not drawable, using %d%%/%d%%\n",
+                 asked.midpoint, asked.maximum, ink.midpoint, ink.maximum);
+  }
+  const std::vector<uint8_t> ink_lut = sisterhl2030::ink_curve_lut(ink);
+
   signal(SIGTERM, on_sigterm);
   signal(SIGPIPE, SIG_IGN);
 
@@ -341,7 +374,9 @@ int main(int argc, char* argv[]) {
     sisterhl2030::PageParams params;
     params.resolution = requested_resolution(options, header);
     params.copies = static_cast<int>(std::max(1u, header.NumCopies));
-    params.economode = params.resolution < 900;
+    params.economode = params.resolution >= 900 ? toner_save_fine
+                       : params.resolution >= 450 ? toner_save_normal
+                                                  : toner_save_draft;
     params.papersize = pjl_paper(header);
     params.mediatype = pjl_media(header.MediaType, header.cupsMediaType);
     {
@@ -462,8 +497,8 @@ int main(int argc, char* argv[]) {
                        mean);
           const sisterhl2030::DotTransfer dt =
               sisterhl2030::engine_transfer(screen, grid);
-          const std::vector<uint8_t> transfer =
-              sisterhl2030::dot_transfer_lut(dt);
+          const std::vector<uint8_t> transfer = sisterhl2030::compose_luts(
+              ink_lut, sisterhl2030::dot_transfer_lut(dt));
           std::fprintf(stderr,
                        "INFO: %s dot transfer %dx%d dpi gain %.2f density "
                        "%.2f ink limit %.0f%%, 25/50/75%% ask for %u/%u/%u\n",

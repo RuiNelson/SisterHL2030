@@ -540,6 +540,52 @@ void apply_transfer(uint8_t* toner, size_t n, const std::vector<uint8_t>& lut) {
   }
 }
 
+bool ink_curve_valid(const InkCurve& curve) {
+  return curve.maximum >= 1 && curve.maximum <= 100 && curve.midpoint > 0 &&
+         curve.midpoint < curve.maximum;
+}
+
+InkCurve drawable_ink_curve(const InkCurve& curve) {
+  if (ink_curve_valid(curve)) return curve;
+  InkCurve line;
+  line.maximum = std::clamp(curve.maximum, 1, 100);
+  line.midpoint = std::max(1, line.maximum / 2);
+  // Only a maximum of 1 % has no whole midpoint below it.
+  return ink_curve_valid(line) ? line : InkCurve{};
+}
+
+std::vector<uint8_t> ink_curve_lut(const InkCurve& curve) {
+  std::vector<uint8_t> lut(256);
+  for (int i = 0; i < 256; ++i) {
+    lut[static_cast<size_t>(i)] = static_cast<uint8_t>(i);
+  }
+  // The defaults short-circuit rather than trusting pow() to come back with
+  // exactly x: an untouched printer must be byte-identical to the calibration.
+  if (!ink_curve_valid(curve) || (curve.midpoint == kInkMidpointDefault &&
+                                  curve.maximum == kInkMaximumDefault)) {
+    return lut;
+  }
+  const double maximum = curve.maximum / 100.0;
+  // maximum * 0.5^g == midpoint  =>  g = log2(maximum / midpoint).
+  const double gamma = std::log2(curve.maximum / static_cast<double>(curve.midpoint));
+  for (int i = 1; i < 256; ++i) {
+    const double x = i / 255.0;
+    lut[static_cast<size_t>(i)] = static_cast<uint8_t>(
+        std::lround(std::clamp(maximum * std::pow(x, gamma), 0.0, 1.0) * 255.0));
+  }
+  return lut;
+}
+
+std::vector<uint8_t> compose_luts(const std::vector<uint8_t>& first,
+                                  const std::vector<uint8_t>& then) {
+  std::vector<uint8_t> out(256);
+  for (size_t i = 0; i < 256; ++i) {
+    const uint8_t mid = i < first.size() ? first[i] : static_cast<uint8_t>(i);
+    out[i] = mid < then.size() ? then[mid] : mid;
+  }
+  return out;
+}
+
 void atkinson(uint8_t* toner, unsigned width, unsigned height) {
   if (width == 0 || height == 0) {
     return;
