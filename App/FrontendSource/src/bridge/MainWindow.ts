@@ -112,6 +112,11 @@ export const MainWindow = Object.freeze({
     return be.invoke("closeWindow", {}) as Promise<void>
   },
 
+  /** Forgets the last outcome: the page's OK on the dialog that showed it. */
+  dismissMessage(): Promise<void> {
+    return be.invoke("dismissMessage", {}) as Promise<void>
+  },
+
   /** Looks at the driver and reads the settings again. */
   refresh(): Promise<void> {
     return be.invoke("refresh", {}) as Promise<void>
@@ -124,6 +129,18 @@ export const MainWindow = Object.freeze({
    */
   apply(settings: PrinterSettings): Promise<void> {
     return be.invoke("apply", { settings }) as Promise<void>
+  },
+
+  /**
+   * Prints the ink calibration page with the dithering and toner saving being edited, saved or not, and no ink
+   * levels: see ``CalibrationPage``. They go with the job, as its own, and leave the printer's defaults alone.
+   *
+   * - Parameters:
+   *   - settings: The settings being edited, all of them.
+   *   - styleTitle: The print style's name, as people see it, for the page's heading.
+   */
+  printCalibrationPage(settings: PrinterSettings, styleTitle: string): Promise<void> {
+    return be.invoke("printCalibrationPage", { settings, styleTitle }) as Promise<void>
   },
 })
 

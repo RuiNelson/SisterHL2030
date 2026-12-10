@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+import Foundation
 import SwiftDuet
 
 /// The app's only window: where the driver stands on this Mac, and the printer's settings.
@@ -63,7 +64,7 @@ final class MainWindow: Window {
     init() {
         super.init(
             title: "Sister HL2030",
-            size: Size(width: 900, height: 540),
+            size: Size(width: 900, height: 640),
             position: .center,
             configuration: .normal.frameless(true).resizable(false)
         )
@@ -73,6 +74,12 @@ final class MainWindow: Window {
     /// Closes the window, which ends the app: the page's own close button, since the window has no title bar.
     @Invocable func closeWindow() {
         close()
+    }
+
+    /// Forgets the last outcome: the page's OK on the dialog that showed it.
+    @Invocable func dismissMessage() {
+        message = nil
+        publish()
     }
 
     /// Looks at the driver and reads the settings again.
@@ -86,7 +93,7 @@ final class MainWindow: Window {
     /// - Parameter settings: The settings, all of them.
     @Invocable func apply(settings: PrinterSettings) {
         guard settings.isDrawable else {
-            message = ("The ink at mid-grey must be above 0 % and below the ink at black.", true)
+            message = ("The mid point must be above 0 % and below the saturation point.", true)
             publish()
             return
         }
@@ -100,6 +107,43 @@ final class MainWindow: Window {
                 message = ("The settings couldn't be saved: \(Self.describe(error)).", true)
             }
             await reload()
+        }
+    }
+
+    /// Prints the ink calibration page with the dithering and toner saving being edited, saved or not, and no ink
+    /// levels: see ``CalibrationPage``. They go with the job, as its own, and leave the printer's defaults alone.
+    ///
+    /// - Parameters:
+    ///   - settings: The settings being edited, all of them.
+    ///   - styleTitle: The print style's name, as people see it, for the page's heading.
+    @Invocable func printCalibrationPage(settings: PrinterSettings, styleTitle: String) {
+        message = nil
+        activity = "Sending the calibration page…"
+        publish()
+        Task {
+            let page = CalibrationPage(
+                settings: settings,
+                styleTitle: styleTitle,
+                driverVersion: driver.installedVersion,
+                date: Date()
+            )
+            if let png = page.png() {
+                do throws(IPPError) {
+                    _ = try await client.printJob(
+                        name: "Ink calibration",
+                        format: "image/png",
+                        jobAttributes: CalibrationPage.jobAttributes(settings),
+                        document: png
+                    )
+                    message = ("The calibration page is printing.", false)
+                } catch {
+                    message = ("The calibration page couldn't be printed: \(Self.describe(error)).", true)
+                }
+            } else {
+                message = ("The calibration page couldn't be drawn.", true)
+            }
+            activity = nil
+            publish()
         }
     }
 

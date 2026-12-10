@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-import { useEffect, useState, type CSSProperties } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import styleCatalogue from './assets/samples/styles.json'
 import thumbDown from './assets/thumb-down.svg?raw'
 import thumbUp from './assets/thumb-up.svg?raw'
@@ -29,6 +29,9 @@ const samples: Record<string, string> = Object.fromEntries(
 /** Each style's title, from the encoder's list as the build found it: `pencil` -> `Atkinson`. */
 const titles: Record<string, string> = Object.fromEntries(styleCatalogue.map((entry) => [entry.style, entry.title]))
 
+/** The driver's own ink curve, a straight line: what Reset goes back to. */
+const inkDefaults = { inkMidpoint: 50, inkMaximum: 100 }
+
 /** The sections of the sidebar. */
 type Section = 'status' | 'style' | 'toner' | 'ink'
 
@@ -48,6 +51,13 @@ export function Page() {
   const changed = draft !== undefined && JSON.stringify(draft) !== JSON.stringify(view.settings)
   const change: Change = (part) => draft && setDraft({ ...draft, ...part })
   const save = () => draft && connected && MainWindow.apply(draft)
+  // The calibration page waits for the user to confirm it.
+  const [confirmingPrint, setConfirmingPrint] = useState(false)
+  const print = () => {
+    setConfirmingPrint(false)
+    if (draft && connected) MainWindow.printCalibrationPage(draft, titles[draft.style] ?? draft.style)
+  }
+  const failure = view.failed ? view.message : undefined
 
   return (
     <div className="app soho-window soho-ui">
@@ -87,13 +97,13 @@ export function Page() {
         <div className="soho-sidebar__group">
           <div className="soho-sidebar__heading">Settings</div>
           <Item section="style" current={section} onSelect={setSection}>
-            Print style
+            Dithering
           </Item>
           <Item section="toner" current={section} onSelect={setSection}>
-            Toner save
+            Toner Save
           </Item>
           <Item section="ink" current={section} onSelect={setSection}>
-            Ink
+            Ink Levels
           </Item>
         </div>
       </nav>
@@ -103,11 +113,116 @@ export function Page() {
         {section !== 'status' && !draft && <Unavailable driver={view.driver} busy={busy} />}
         {section === 'style' && draft && <Style styles={view.styles} settings={draft} change={change} />}
         {section === 'toner' && draft && <Toner settings={draft} change={change} />}
-        {section === 'ink' && draft && <Ink settings={draft} change={change} />}
-
-        {view.message && view.failed && <p className="failure soho-note">{view.message}</p>}
+        {section === 'ink' && draft && (
+          <Ink
+            settings={draft}
+            change={change}
+            canPrint={!busy && connected && view.driver.printerRegistered}
+            onPrint={() => setConfirmingPrint(true)}
+          />
+        )}
       </main>
+
+      {draft && (
+        <Dialog
+          open={confirmingPrint}
+          title="Confirm Printing"
+          onCancel={() => setConfirmingPrint(false)}
+          actions={
+            <>
+              <button type="button" className="soho-btn" onClick={() => setConfirmingPrint(false)}>
+                Cancel
+              </button>
+              <button type="button" className="soho-btn soho-btn--primary" onClick={print}>
+                Print
+              </button>
+            </>
+          }
+        >
+          <CalibrationSummary settings={draft} saved={view.settings} />
+        </Dialog>
+      )}
+      <Dialog
+        open={failure !== undefined}
+        onCancel={() => connected && MainWindow.dismissMessage()}
+        actions={
+          <button
+            type="button"
+            className="soho-btn soho-btn--primary"
+            onClick={() => connected && MainWindow.dismissMessage()}
+          >
+            OK
+          </button>
+        }
+      >
+        <p className="failure">{failure}</p>
+      </Dialog>
     </div>
+  )
+}
+
+/**
+ * A dialog over the whole window: a sheet of paper, modal, closed by its buttons or by Escape, which cancels it.
+ * The design system has no dialog of its own, so this is its Sheet with its buttons.
+ */
+function Dialog({
+  open,
+  title,
+  onCancel,
+  actions,
+  children,
+}: {
+  open: boolean
+  title?: string
+  onCancel: () => void
+  actions: ReactNode
+  children: ReactNode
+}) {
+  const ref = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    const dialog = ref.current
+    if (!dialog) return
+    if (open && !dialog.open) dialog.showModal()
+    if (!open && dialog.open) dialog.close()
+  }, [open])
+  return (
+    <dialog
+      ref={ref}
+      className="dialog soho-sheet"
+      onCancel={(event) => {
+        // Escape: the page decides whether the dialog goes, as its Cancel button would.
+        event.preventDefault()
+        onCancel()
+      }}
+    >
+      {title && <h2 className="dialog__title doc-heading">{title}</h2>}
+      <div className="dialog__body">{children}</div>
+      <div className="dialog__actions">{actions}</div>
+    </dialog>
+  )
+}
+
+/**
+ * What the calibration page is for, and what it prints with: the dithering and Normal's toner saving, which change
+ * how an ink level looks. Not the ink levels, which the page is there to choose.
+ */
+function CalibrationSummary({ settings, saved }: { settings: PrinterSettings; saved?: PrinterSettings }) {
+  const unsaved =
+    saved !== undefined && (settings.style !== saved.style || settings.tonerSaveNormal !== saved.tonerSaveNormal)
+  return (
+    <>
+      <p>
+        A page of squares will be printed so you can determine which ink level corresponds to which level of
+        darkness.
+      </p>
+      <dl className="facts">
+        <dt>Algorithm</dt>
+        <dd>{titles[settings.style] ?? settings.style}</dd>
+        <dt>Toner Save</dt>
+        <dd>{settings.tonerSaveNormal ? 'On' : 'Off'}</dd>
+      </dl>
+      {unsaved && <p className="dialog__note">These settings aren't saved: they print on this page only.</p>}
+    </>
   )
 }
 
@@ -243,10 +358,10 @@ function Style({ styles, settings, change }: { styles: readonly string[]; settin
   const chosen = options.find((option) => option.style === settings.style) ?? options[0]
   return (
     <section>
-      <h1 className="doc-heading">Print style</h1>
+      <h1 className="doc-heading">Dithering</h1>
       <div className="style">
         <fieldset className="soho-choice">
-          <legend className="soho-choice__legend">Dithering</legend>
+          <legend className="soho-choice__legend">Algorithm</legend>
           {options.map((option) => (
             <label key={option.style} className="soho-choice__option">
               <input
@@ -289,8 +404,8 @@ function Style({ styles, settings, change }: { styles: readonly string[]; settin
 function Toner({ settings, change }: { settings: PrinterSettings; change: Change }) {
   return (
     <section>
-      <h1 className="doc-heading">Toner save</h1>
-      <p className="lead">The printer lays down less toner in the modes you tick. Greys are dithered the same either way.</p>
+      <h1 className="doc-heading">Toner Save</h1>
+      <p className="lead">Apply toner save mode in these modes:</p>
       <div className="checks">
         <label className="soho-check">
           <input
@@ -298,7 +413,7 @@ function Toner({ settings, change }: { settings: PrinterSettings; change: Change
             checked={settings.tonerSaveDraft}
             onChange={(e) => change({ tonerSaveDraft: e.target.checked })}
           />
-          Save toner in Draft
+          Draft
         </label>
         <label className="soho-check">
           <input
@@ -306,7 +421,7 @@ function Toner({ settings, change }: { settings: PrinterSettings; change: Change
             checked={settings.tonerSaveNormal}
             onChange={(e) => change({ tonerSaveNormal: e.target.checked })}
           />
-          Save toner in Normal
+          Normal
         </label>
         <label className="soho-check">
           <input
@@ -314,35 +429,55 @@ function Toner({ settings, change }: { settings: PrinterSettings; change: Change
             checked={settings.tonerSaveFine}
             onChange={(e) => change({ tonerSaveFine: e.target.checked })}
           />
-          Save toner in Fine
+          Fine
         </label>
       </div>
     </section>
   )
 }
 
-/** The ink curve: white always gets none, and the user chooses mid-grey and black. */
-function Ink({ settings, change }: { settings: PrinterSettings; change: Change }) {
+/** The ink levels: no darkness gets no ink, and the user chooses the mid point and the saturation point. */
+function Ink({
+  settings,
+  change,
+  canPrint,
+  onPrint,
+}: {
+  settings: PrinterSettings
+  change: Change
+  canPrint: boolean
+  onPrint: () => void
+}) {
   // The midpoint has to stay below the maximum: moving the maximum under it carries it down.
   const setMaximum = (inkMaximum: number) =>
     change({ inkMaximum, inkMidpoint: Math.min(settings.inkMidpoint, Math.max(1, inkMaximum - 1)) })
+  const isDefault = settings.inkMidpoint === inkDefaults.inkMidpoint && settings.inkMaximum === inkDefaults.inkMaximum
 
   return (
     <section>
-      <h1 className="doc-heading">Ink</h1>
-      <p className="lead">White always gets no toner. Choose how much mid-grey and black ask for.</p>
+      <h1 className="doc-heading">Ink Levels</h1>
+      <p className="lead">Enter the ink level used to represent a desired level of darkness.</p>
       <div className="ink">
         <div className="sliders">
           <Slider
-            label="Mid-grey"
+            label="Mid Point"
             min={1}
             max={Math.max(1, settings.inkMaximum - 1)}
             value={settings.inkMidpoint}
             onChange={(inkMidpoint) => change({ inkMidpoint })}
           />
-          <Slider label="Black" min={2} max={100} value={settings.inkMaximum} onChange={setMaximum} />
+          <Slider label="Saturation Point" min={2} max={100} value={settings.inkMaximum} onChange={setMaximum} />
         </div>
         <Curve midpoint={settings.inkMidpoint} maximum={settings.inkMaximum} />
+      </div>
+      <div className="ink-actions">
+        <button type="button" className="soho-btn" disabled={isDefault} onClick={() => change(inkDefaults)}>
+          Reset
+        </button>
+        <button type="button" className="soho-btn" disabled={!canPrint} onClick={onPrint}>
+          Print Calibration Page
+        </button>
+        <p className="ink-actions__note">Squares from 0 % to 100 % ink, printed without the ink levels above.</p>
       </div>
     </section>
   )
@@ -383,23 +518,99 @@ function Slider({
   )
 }
 
-/** The curve the driver draws, x -> maximum · x^g through mid-grey, in pen over the calibrated straight line. */
+/** The curve's plot, in pixels: its side, and the room around it for the scales, the titles and the arrows. */
+const plot = { side: 140, left: 52, top: 20, right: 18, bottom: 44 }
+/** A percentage on the curve's axes, as a pixel position. */
+const plotX = (percent: number) => plot.left + (percent / 100) * plot.side
+const plotY = (percent: number) => plot.top + plot.side - (percent / 100) * plot.side
+
+/**
+ * The ink curve as a graph: the darkness a page asks for across, the ink level it gets up, both from 0 % to 100 %.
+ * A dotted grid every 10 %, the scale every 20 %, the driver's own straight line dashed, and the user's curve through
+ * its two points, the mid point and the saturation point, which the sliders move.
+ */
 function Curve({ midpoint, maximum }: { midpoint: number; maximum: number }) {
   const gamma = Math.log2(maximum / Math.max(1, Math.min(midpoint, maximum - 1)))
-  const points = Array.from({ length: 33 }, (_, i) => {
-    const x = i / 32
-    const y = (maximum / 100) * Math.pow(x, gamma)
-    return `${(x * 100).toFixed(2)},${(100 - y * 100).toFixed(2)}`
+  const points = Array.from({ length: 41 }, (_, i) => {
+    const x = (i / 40) * 100
+    const y = maximum * Math.pow(x / 100, gamma)
+    return `${plotX(x).toFixed(2)},${plotY(y).toFixed(2)}`
   })
+  const tenths = Array.from({ length: 11 }, (_, i) => i * 10)
+  const width = plot.left + plot.side + plot.right
+  const height = plot.top + plot.side + plot.bottom
+  const origin = { x: plotX(0), y: plotY(0) }
   return (
     <figure className="curve">
-      <svg viewBox="-4 -4 108 108" role="img" aria-label={`Mid-grey asks for ${midpoint} %, black for ${maximum} %`}>
-        <path className="curve__axes" d="M0 0 V100 H100" />
-        <path className="curve__calibrated" d="M0 100 L100 0" />
+      <svg
+        width={width}
+        height={height}
+        viewBox={`0 0 ${width} ${height}`}
+        role="img"
+        aria-label={`Mid point ${midpoint} % ink, saturation point ${maximum} % ink`}
+      >
+        <defs>
+          <marker
+            id="curve-arrow"
+            viewBox="0 0 8 8"
+            refX="7"
+            refY="4"
+            markerWidth="8"
+            markerHeight="8"
+            markerUnits="userSpaceOnUse"
+            orient="auto"
+          >
+            <path className="curve__arrowhead" d="M1 1 L7 4 L1 7" />
+          </marker>
+        </defs>
+
+        {tenths.slice(1).map((v) => (
+          <g key={v} className="curve__grid">
+            <line x1={plotX(v)} y1={plotY(0)} x2={plotX(v)} y2={plotY(100)} />
+            <line x1={plotX(0)} y1={plotY(v)} x2={plotX(100)} y2={plotY(v)} />
+          </g>
+        ))}
+
+        {tenths.map((v) => (
+          <g key={v} className="curve__ticks">
+            <line x1={plotX(v)} y1={origin.y} x2={plotX(v)} y2={origin.y + 4} />
+            <line x1={origin.x - 4} y1={plotY(v)} x2={origin.x} y2={plotY(v)} />
+          </g>
+        ))}
+        {tenths
+          .filter((v) => v % 20 === 0)
+          .map((v) => (
+            <g key={v} className="curve__scale">
+              <text x={plotX(v)} y={origin.y + 16} textAnchor="middle">
+                {v}
+              </text>
+              <text x={origin.x - 7} y={plotY(v) + 4} textAnchor="end">
+                {v}
+              </text>
+            </g>
+          ))}
+
+        {/* One path per axis: a marker goes on a path's last point only, and each needs its arrow. */}
+        <path className="curve__axes" d={`M${origin.x} ${origin.y} H${plotX(100) + 12}`} markerEnd="url(#curve-arrow)" />
+        <path className="curve__axes" d={`M${origin.x} ${origin.y} V${plotY(100) - 12}`} markerEnd="url(#curve-arrow)" />
+        <text className="curve__title" x={plotX(50)} y={origin.y + 36} textAnchor="middle">
+          Darkness (%)
+        </text>
+        <text
+          className="curve__title"
+          x={0}
+          y={0}
+          textAnchor="middle"
+          transform={`translate(12 ${plotY(50)}) rotate(-90)`}
+        >
+          Ink level (%)
+        </text>
+
+        <path className="curve__calibrated" d={`M${origin.x} ${origin.y} L${plotX(100)} ${plotY(100)}`} />
         <polyline className="curve__ink" points={points.join(' ')} />
-        <circle className="curve__point" cx={50} cy={100 - midpoint} r={2.5} />
+        <circle className="curve__point" cx={plotX(50)} cy={plotY(midpoint)} r={3.5} />
+        <circle className="curve__point" cx={plotX(100)} cy={plotY(maximum)} r={3.5} />
       </svg>
-      <figcaption>From white to black</figcaption>
     </figure>
   )
 }

@@ -38,6 +38,8 @@ enum IPPValue: Equatable, Sendable {
 enum IPPTag {
     /// `operation-attributes-tag`.
     static let operationAttributes: UInt8 = 0x01
+    /// `job-attributes-tag`.
+    static let jobAttributes: UInt8 = 0x02
     /// `end-of-attributes-tag`.
     static let endOfAttributes: UInt8 = 0x03
     /// `printer-attributes-tag`.
@@ -62,6 +64,8 @@ enum IPPTag {
     static let charset: UInt8 = 0x47
     /// `naturalLanguage`.
     static let naturalLanguage: UInt8 = 0x48
+    /// `mimeMediaType`.
+    static let mimeMediaType: UInt8 = 0x49
 }
 
 /// An attribute: its group, its name and its values.
@@ -88,6 +92,8 @@ enum IPPError: Error, Equatable, Sendable {
 
 /// An IPP request or response: the version, the operation or status, the request ID and the attributes in order.
 struct IPPMessage: Equatable, Sendable {
+    /// Print-Job.
+    static let printJob: UInt16 = 0x0002
     /// Get-Printer-Attributes.
     static let getPrinterAttributes: UInt16 = 0x000B
     /// Set-Printer-Attributes.
@@ -266,6 +272,45 @@ struct IPPClient: Sendable {
         return try await send(IPPMessage(code: IPPMessage.setPrinterAttributes, requestID: 2, attributes: attributes))
     }
 
+    /// Prints a document.
+    ///
+    /// - Parameters:
+    ///   - name: The job's name, as the queue shows it.
+    ///   - format: The document's MIME type, such as `image/png`.
+    ///   - jobAttributes: How to print it, in the job-attributes group: the job's own settings, which win over the
+    ///     printer's defaults for this job only.
+    ///   - document: The document.
+    /// - Returns: The response, whose status is a success: the job is queued, not yet printed.
+    func printJob(
+        name: String,
+        format: String,
+        jobAttributes: [IPPAttribute],
+        document: Data
+    ) async throws(IPPError) -> IPPMessage {
+        var attributes = operationAttributes()
+        attributes.append(IPPAttribute(
+            group: IPPTag.operationAttributes,
+            name: "requesting-user-name",
+            values: [.string(tag: IPPTag.name, NSUserName())]
+        ))
+        attributes.append(IPPAttribute(
+            group: IPPTag.operationAttributes,
+            name: "job-name",
+            values: [.string(tag: IPPTag.name, name)]
+        ))
+        attributes.append(IPPAttribute(
+            group: IPPTag.operationAttributes,
+            name: "document-format",
+            values: [.string(tag: IPPTag.mimeMediaType, format)]
+        ))
+        attributes += jobAttributes
+        return try await send(
+            IPPMessage(code: IPPMessage.printJob, requestID: 3, attributes: attributes),
+            document: document,
+            timeout: 30
+        )
+    }
+
     /// The operation attributes every request starts with.
     private func operationAttributes() -> [IPPAttribute] {
         [
@@ -288,11 +333,20 @@ struct IPPClient: Sendable {
     }
 
     /// Posts a request and reads the response, which must be a success.
-    private func send(_ request: IPPMessage) async throws(IPPError) -> IPPMessage {
-        var http = URLRequest(url: url, timeoutInterval: 5)
+    ///
+    /// - Parameters:
+    ///   - request: The request.
+    ///   - document: The document that follows the attributes, for an operation that prints.
+    ///   - timeout: How long to wait for the answer, in seconds.
+    private func send(
+        _ request: IPPMessage,
+        document: Data = Data(),
+        timeout: TimeInterval = 5
+    ) async throws(IPPError) -> IPPMessage {
+        var http = URLRequest(url: url, timeoutInterval: timeout)
         http.httpMethod = "POST"
         http.setValue("application/ipp", forHTTPHeaderField: "Content-Type")
-        http.httpBody = request.encoded()
+        http.httpBody = request.encoded() + document
         let data: Data
         let response: URLResponse
         do {

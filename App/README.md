@@ -6,9 +6,11 @@ It never asks for an administrator. `InstallSisterDrivers.pkg` installs the driv
 
 - the print style, Atkinson or Newspaper (AM45);
 - in which quality modes, Draft, Normal and Fine, the printer saves toner (PJL `ECONOMODE`);
-- the ink curve: white always gets none, and the user chooses how much mid-grey and black ask for.
+- the ink levels: no darkness gets no ink, and the user chooses the ink level for mid darkness (the mid point) and for full darkness (the saturation point).
 
-The window is 900 × 540 and has no frame: the page draws all of it, title bar included, with a sidebar of sections (Status, Print style, Toner save, Ink). It follows the Escritório SOHO design system, whose component styles and tokens are copied into `FrontendSource/src/soho/`; Permanent Marker is bundled from `@fontsource/permanent-marker` rather than loaded from Google Fonts, so the app needs no network. The Print style section shows what each dithering makes of `test_fixtures/test_target.png`: `Scripts/BuildFrontend.py` builds the driver's `sister-preview` and renders it at 800 × 560 dots, without the transfer curve, and the page shows that at 400 × 280, so a 2x screen draws one printed dot per pixel, at 600 dpi. The toolbar and the sidebar move the window (`data-be-drag`); the minimise light does nothing until SwiftDuet can minimise a frameless window.
+The Ink Levels section can put the curve back to a straight line (Reset) and print a calibration page, after a dialog confirms it: a row of eleven 1.5 cm squares at ink levels from 0 % to 100 %, in Normal quality, to read off which ink level gives which darkness. So it prints with no ink levels applied, the straight line, but with the dithering and toner saving being edited, saved or not, since those change how an ink level looks; they go as the job's own settings, and the printer's defaults stay as they are. Each square's grey is the one the driver's laser curve turns into that ink level: `LaserCurve` is the app's copy of it, which a test holds to the driver's (`sister-preview --toner-table`). Errors show in a dialog with OK.
+
+The window is 900 × 640 and has no frame: the page draws all of it, title bar included, with a sidebar of sections (Status, Dithering, Toner Save, Ink Levels). It follows the Escritório SOHO design system, whose component styles and tokens are copied into `FrontendSource/src/soho/`; Permanent Marker is bundled from `@fontsource/permanent-marker` rather than loaded from Google Fonts, so the app needs no network. The Dithering section shows what each algorithm makes of `test_fixtures/test_target.png`: `Scripts/BuildFrontend.py` builds the driver's `sister-preview` and renders it at 800 × 560 dots, without the transfer curve, and the page shows that at 400 × 280, so a 2x screen draws one printed dot per pixel, at 600 dpi. The toolbar and the sidebar move the window (`data-be-drag`); the minimise light does nothing until SwiftDuet can minimise a frameless window.
 
 ## Layout
 
@@ -27,9 +29,9 @@ Sources/Frontend/               the compiled page, packed into the cassette (not
 Sources/FrontendCassette/       the cassette and the C file that embeds it (not committed)
 Sources/SDBundlerMailbox/       the app's identity, written by sdbundler
 Sources/SisterHL2030/           the Swift app
-Sources/SisterHL2030/Model/     the IPP client, the settings, the supplies, the driver's state
+Sources/SisterHL2030/Model/     the IPP client, the settings, the supplies, the driver's state, the calibration page
 Sources/SisterHL2030/Windows/   the window
-Tests/SisterHL2030Tests/        the IPP encoding, and the app's client against the repository's daemon
+Tests/SisterHL2030Tests/        the IPP encoding, the calibration page, and the app's client against the repository's daemon
 ```
 
 ## Building

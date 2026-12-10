@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 
-/* The app's own layout on top of the Escritório SOHO design system (soho/): a frameless 900 × 540 window. The
+/* The app's own layout on top of the Escritório SOHO design system (soho/): a frameless 900 × 640 window. The
    design's Window asks for 960px and a 64px content margin; at this size the content keeps space-5 instead, the next
    step down, so the tallest section, Print style, fits without scrolling. */
 
@@ -95,7 +95,7 @@ h1.doc-heading {
   font-variant-numeric: tabular-nums;
 }
 
-/* The toner and the drum, with Refresh beside them at the foot of the row: there is no room below at 540px. */
+/* The toner and the drum, with Refresh beside them at the foot of the row. */
 .supplies {
   display: flex;
   align-items: flex-end;
@@ -207,7 +207,7 @@ h1.doc-heading {
 .ink {
   display: flex;
   align-items: flex-start;
-  gap: var(--space-6);
+  gap: var(--space-5);
 }
 .sliders {
   display: flex;
@@ -215,28 +215,66 @@ h1.doc-heading {
   gap: var(--space-5);
   width: 300px;
 }
+/* Reset and the calibration page, under the sliders and the curve. */
+.ink-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+}
+.ink-actions__note {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 14px;
+  line-height: 18px;
+  font-style: italic;
+  color: var(--ink-500);
+}
+
 .curve {
   margin: 0;
-  width: 160px;
 }
 .curve svg {
   display: block;
-  width: 160px;
-  height: 160px;
   overflow: visible;
 }
+.curve__grid line {
+  stroke: var(--ink-300);
+  stroke-width: 1;
+  stroke-linecap: round;
+  stroke-dasharray: 0 4;
+}
+.curve__ticks line,
 .curve__axes {
   fill: none;
-  stroke: var(--ink-500);
+  stroke: var(--ink-700);
   stroke-width: 1;
-  vector-effect: non-scaling-stroke;
+}
+.curve__arrowhead {
+  fill: none;
+  stroke: var(--ink-700);
+  stroke-width: 1.25;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.curve__scale text {
+  font-family: var(--font-serif);
+  font-size: 11px;
+  fill: var(--ink-500);
+  font-variant-numeric: tabular-nums;
+}
+.curve__title {
+  font-family: var(--font-serif);
+  font-size: 13px;
+  font-style: italic;
+  fill: var(--ink-500);
 }
 .curve__calibrated {
   fill: none;
-  stroke: var(--ink-300);
+  stroke: var(--ink-500);
   stroke-width: 1;
-  stroke-dasharray: 3 4;
-  vector-effect: non-scaling-stroke;
+  stroke-dasharray: 4 4;
 }
 .curve__ink {
   fill: none;
@@ -244,25 +282,51 @@ h1.doc-heading {
   stroke-width: 2.5;
   stroke-linecap: round;
   stroke-linejoin: round;
-  vector-effect: non-scaling-stroke;
   filter: drop-shadow(0 0 0.6px currentColor);
 }
 .curve__point {
   fill: var(--ink-900);
 }
-.curve figcaption {
-  margin-top: var(--space-2);
+
+/* A failure, in red pen, alone in its dialog. */
+.failure {
+  margin: 0;
+  color: var(--red-pen);
+}
+
+/* A dialog: a sheet laid over the window, which the rest of the window waits behind. */
+.dialog {
+  width: 440px;
+  max-width: calc(100vw - 2 * var(--space-5));
+  margin: auto;
+  padding: var(--space-5);
+  border: 0;
+  box-shadow: var(--window-lift);
+  font-family: var(--font-serif);
+  font-size: 16px;
+  line-height: 24px;
+}
+.dialog::backdrop {
+  background: color-mix(in srgb, var(--ink-900) 20%, transparent);
+}
+.dialog__title {
+  margin: 0 0 var(--space-3);
+}
+.dialog__body p {
+  margin: 0 0 var(--space-3);
+}
+.dialog__body .facts {
+  margin: 0 0 var(--space-3);
+}
+.dialog__note {
   font-size: 14px;
   line-height: 18px;
   font-style: italic;
   color: var(--ink-500);
 }
-
-/* When something went wrong: the red pen. A save that worked says nothing; Save simply goes grey again. */
-.failure {
-  position: absolute;
-  left: var(--space-5);
-  right: var(--space-5);
-  bottom: var(--space-4);
-  margin: 0;
+.dialog__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
 }

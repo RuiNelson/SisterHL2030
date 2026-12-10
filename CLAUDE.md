@@ -426,7 +426,17 @@ Vite/React-TS page in a static cassette; `App/README.md` has its layout and
 installs anything**: it reads `/Library/Printers/SisterHL2030/VERSION`, and
 reads and writes the six settings over IPP on `127.0.0.1:8631` with its own
 small encoder (`App/Sources/SisterHL2030/Model/IPP.swift`), which PAPPL
-accepts from any local user without authentication. Installing and removing
+accepts from any local user without authentication. It also prints the ink
+calibration page (`CalibrationPage.swift`), which the user reads the ink
+levels off: a greyscale PNG it draws, a row of 1.5 cm patches at ink levels
+0 % to 100 %, sent with Print-Job. The job carries its own attributes: the
+dithering and Normal's toner saving being edited, saved or not, and the
+straight ink line (50/100) whatever the ink levels, so the defaults are left
+alone. Each patch's grey is the one the driver's laser curve turns into the
+toner nearest its ink level; the app keeps a copy of that curve
+(`LaserCurve`), and `CalibrationPageTests` holds it to the driver's through
+`sister-preview --toner-table`. Change the curve in `halftone.cc` and that
+test says the copy must follow. Installing and removing
 stay the packages' job: `InstallSisterDrivers.pkg` has a second component,
 `com.ruinelson.sisterhl2030.pkg.app`, that puts the app in `/Applications`,
 and the uninstall scripts delete it. The distribution selects that
