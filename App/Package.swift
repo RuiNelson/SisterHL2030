@@ -12,6 +12,9 @@ let package = Package(
     platforms: [.macOS(.v14)],
     dependencies: [
         .package(url: "https://github.com/SwiftDuet/SwiftDuet.git", from: "0.3.1"),
+        // The driver's encoder, linked statically: the app dithers its samples with the code the driver prints with.
+        // Its package is the folder src, so SwiftPM knows it as "src".
+        .package(path: "../src"),
     ],
     targets: [
         // The cassette target: Main.cassette, the pages of Sources/Frontend, which Scripts/Run.py packs, and
@@ -31,6 +34,12 @@ let package = Package(
                 .product(name: "SwiftDuet", package: "SwiftDuet"),
                 .product(name: "Cassette", package: "SwiftDuet"),
                 "FrontendCassette",
+                .product(name: "SisterEncoder", package: "src"),
+            ],
+            // The image the dithering samples are made of, which Scripts/BuildFrontend.py scales from the
+            // repository's test target on every build. Not committed.
+            resources: [
+                .copy("Resources/test_target.png"),
             ],
             swiftSettings: swiftSettings
         ),

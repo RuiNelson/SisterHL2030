@@ -8,6 +8,15 @@ export interface MainWindowView {
   readonly settings?: PrinterSettings
   /** The print styles the driver offers, in its order: the `style` keywords to choose from. */
   readonly styles: readonly string[]
+  /**
+   * Every dithering algorithm this app's encoder knows, with its title and whether it takes a cell: how to
+   * show the driver's `styles`.
+   */
+  readonly dithering: readonly DitheringStyle[]
+  /** The smallest halftone cell a person can choose. */
+  readonly cellMin: number
+  /** The largest. */
+  readonly cellMax: number
   /** The toner and the drum, as the printer last reported them. */
   readonly supplies: readonly Supply[]
   /** What the app is doing, while it does it, such as "Saving the settings…". */
@@ -57,6 +66,18 @@ export interface PrinterSettings {
   readonly inkMidPoint: number
   /** The ink level for 100 % darkness, in percent to a tenth: above 0 and up to 100. No darkness always gets no ink. */
   readonly inkSaturationPoint: number
+  /** The halftone cell, the dot radius in printer dots, for a style that takes one: see ``Dithering/cells``. */
+  readonly halftoneCell: number
+}
+
+/** A print style as the encoder describes it. */
+export interface DitheringStyle {
+  /** Its `print-style` keyword, such as `pencil`. */
+  readonly style: string
+  /** What people see it called, such as "Atkinson". */
+  readonly title: string
+  /** Whether it takes a halftone cell, the `halftone-cell` setting. */
+  readonly hasCell: boolean
 }
 
 /**
@@ -132,15 +153,26 @@ export const MainWindow = Object.freeze({
   },
 
   /**
-   * Prints the ink calibration page with the dithering and toner saving being edited, saved or not, and no ink
-   * levels: see ``CalibrationPage``. They go with the job, as its own, and leave the printer's defaults alone.
+   * What a print style makes of the test image at a halftone cell, drawn now by the driver's encoder, which the
+   * app links: a PNG `data:` URL, 800 × 560 dots, or `nil` for a style the encoder doesn't know.
    *
    * - Parameters:
-   *   - settings: The settings being edited, all of them.
-   *   - styleTitle: The print style's name, as people see it, for the page's heading.
+   *   - style: The style's keyword.
+   *   - cell: The halftone cell, for a style that takes one.
    */
-  printCalibrationPage(settings: PrinterSettings, styleTitle: string): Promise<void> {
-    return be.invoke("printCalibrationPage", { settings, styleTitle }) as Promise<void>
+  sample(style: string, cell: number): Promise<string | null> {
+    return be.invoke("sample", { style, cell }) as Promise<string | null>
+  },
+
+  /**
+   * Prints the ink calibration page with the dithering, halftone cell and toner saving being edited, saved or not,
+   * and no ink levels: see ``CalibrationPage``. They go with the job, as its own, and leave the printer's defaults
+   * alone.
+   *
+   * - Parameter settings: The settings being edited, all of them.
+   */
+  printCalibrationPage(settings: PrinterSettings): Promise<void> {
+    return be.invoke("printCalibrationPage", { settings }) as Promise<void>
   },
 })
 

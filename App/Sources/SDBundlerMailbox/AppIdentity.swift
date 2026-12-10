@@ -13,7 +13,7 @@ public struct AppIdentity: Sendable {
     /// The application's name, as people see it.
     public static let name = "Sister HL2030"
     /// The whole version.
-    public static let version = "1.1.1-8614d7095056"
+    public static let version = "1.1.1-68b5659238ee"
     /// The version's three numbers, `X.Y.Z`.
     public static let numericVersion = "1.1.1"
     /// The build number, or `nil`.

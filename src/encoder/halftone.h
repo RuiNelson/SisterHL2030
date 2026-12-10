@@ -459,7 +459,7 @@ inline constexpr ScreenCalibration kAm45Screen = {
     kAm45MaxTonerFine,
     "AM45",
     "newspaper",
-    "Newspaper"};
+    "Halftone"};
 
 // Every screen a job can print with, in the order the printer application
 // advertises them -- and the order the app and the web UI list them in, so a
@@ -473,6 +473,27 @@ inline constexpr const ScreenCalibration* kScreens[] = {&kAtkinsonScreen,
 // Pencil style: what every install printed with before the choice existed,
 // and what a printer with no stored preference still prints with.
 inline constexpr const ScreenCalibration& kDefaultScreen = kAtkinsonScreen;
+
+// The cells a person can choose for a clustered screen, the
+// `halftone-cell` setting: the dot radius in device pixels, so at 600 dpi
+// 3 is ~141 lpi with 18 levels and 7 is ~61 lpi with 98 (see
+// clustered_dot_45). Below 3 there are too few levels to hold a grey, above 7
+// the dots are too coarse for text. Only the calibrated cell, kAm45Cell, was
+// judged on paper; the others print with the same identity transfer, and the
+// app's calibration page is how a person sets the ink levels for theirs.
+inline constexpr unsigned kHalftoneCellMin = 3;
+inline constexpr unsigned kHalftoneCellMax = 7;
+
+// `screen` with its cell set to `cell`, clamped to the range above. A
+// dispersed screen has no cell and comes back unchanged.
+ScreenCalibration with_cell(const ScreenCalibration& screen, unsigned cell);
+
+// Dithers `toner` (width*height, 0 paper .. 255 black) in place with
+// `screen`'s algorithm, at its cell: every caller that dithers -- the printer
+// application, the reference filter, the app's samples -- goes through here,
+// so a new algorithm is added once.
+void dither(const ScreenCalibration& screen, uint8_t* toner, unsigned width,
+            unsigned height);
 
 // The screen a `print-style` keyword names, or nullptr for anything else,
 // null included. Callers fall back to kDefaultScreen.

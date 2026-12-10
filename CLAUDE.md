@@ -83,12 +83,13 @@ only, with no file on disk, no SDK stub and no headers, so `ld` answers
 `--with-tls=gnutls|libressl|openssl` with no "none", even though the app
 passes `PAPPL_SOPTIONS_NO_TLS` and never serves https.
 
-The driver's settings are six PAPPL **vendor attributes**, resolved **per
+The driver's settings are seven PAPPL **vendor attributes**, resolved **per
 job** by `job_settings()` in `sister_app.cpp`:
 
 | Attribute | Values | Default | What it does |
 |---|---|---|---|
-| `print-style` | `pencil`, `newspaper` | `pencil` | Atkinson or `AM45`, the clustered-dot 45° ordered dither in `src/encoder/halftone.cc` |
+| `print-style` | `pencil`, `newspaper` | `pencil` | Atkinson, or `AM45` (titled Halftone), the clustered-dot 45° ordered dither in `src/encoder/halftone.cc` |
+| `halftone-cell` | 3–7 | 4 | AM45's dot radius in device pixels, clamped; Atkinson ignores it |
 | `toner-save-draft` | boolean | true | PJL `ECONOMODE` in Draft |
 | `toner-save-normal` | boolean | true | … in Normal |
 | `toner-save-fine` | boolean | false | … in Fine |
@@ -111,11 +112,21 @@ dropped.
 the styles.** `sisterhl2030::kScreens` is the list: each `ScreenCalibration`
 carries its `print-style` keyword and its `title`, and from it follow
 `print-style-supported`, the web UI's labels (`web_strings()`),
-`sister-preview --list-styles`, the app's samples (one per style, rendered by
-`App/Scripts/BuildFrontend.py`) and the app's choices, which come from the
-driver's `print-style-supported` at run time. Adding a screen is a
-calibration, its dither, and one entry in `kScreens`; keep the keywords that
-exist, since printers store them as their default.
+`sister-preview --list-styles`, the app's titles and samples (the app links
+the encoder, see "The app") and the app's choices, which come from the
+driver's `print-style-supported` at run time. Every caller dithers through
+`dither(screen, …)`, so adding a screen is a calibration, its dither, a case
+in `dither()`, and one entry in `kScreens`; keep the keywords that exist,
+since printers store them as their default, and change only titles (AM45's
+`newspaper` is titled Halftone).
+
+`halftone-cell` is the only setting a screen's calibration does not fix:
+`with_cell()` puts the job's cell on a clustered screen, clamped to
+`kHalftoneCellMin`..`kHalftoneCellMax`. Only the calibrated cell, 4, was
+judged on paper; the others print with the same transfer, which is an
+identity for AM45, and a smaller cell, with more boundary per dot, prints
+darker. That is deliberate: the app's ink calibration page prints with the
+chosen cell, and the ink levels are how a person corrects it.
 
 The ink curve (`InkCurve` in `halftone.h`) is the **user's preference, not
 a calibration**: x → saturation · x^g through 50 % → mid point, composed
@@ -429,19 +440,30 @@ Quality mapping lives in `requested_resolution()` in the filter and
 Vite/React-TS page in a static cassette; `App/README.md` has its layout and
 `App/Scripts/README.md` its scripts. It **never runs as root and never
 installs anything**: it reads `/Library/Printers/SisterHL2030/VERSION`, and
-reads and writes the six settings over IPP on `127.0.0.1:8631` with its own
+reads and writes the seven settings over IPP on `127.0.0.1:8631` with its own
 small encoder (`App/Sources/SisterHL2030/Model/IPP.swift`), which PAPPL
-accepts from any local user without authentication. It also prints the ink
+accepts from any local user without authentication.
+
+**The app links the driver's encoder.** `src/Package.swift` makes
+`src/encoder` a Swift package, `SisterEncoder`, from the same sources CMake
+builds into `sisterhl2030_encoder` (both static). Swift reaches it through a
+small C interface, `src/encoder/include/sister_encoder.h`, which lists the
+styles from `kScreens`, gives the cell range and the grey-to-toner table,
+and dithers an RGB image through `dither()`. The package sits at `src/`, not
+in `encoder/`, because the sources include each other as `encoder/…`. With
+it the app draws each style's sample live (`Dithering.swift`): the test
+target, which `App/Scripts/BuildFrontend.py` scales to 800 × 560 into the
+app's one resource, dithered at the chosen cell without the transfer curve,
+one pixel per dot. A new algorithm in the encoder therefore appears in the
+app, title and sample, with no app change. It also prints the ink
 calibration page (`CalibrationPage.swift`), which the user reads the ink
 levels off: a greyscale PNG it draws, 41 patches of 1.5 cm at ink levels
-every 2.5 % from 0 % to 100 %, in six rows of seven, sent with Print-Job. The job carries its own attributes: the
-dithering and Normal's toner saving being edited, saved or not, and the
-straight ink line (50/100) whatever the ink levels, so the defaults are left
-alone. Each patch's grey is the one the driver's laser curve turns into the
-toner nearest its ink level; the app keeps a copy of that curve
-(`LaserCurve`), and `CalibrationPageTests` holds it to the driver's through
-`sister-preview --toner-table`. Change the curve in `halftone.cc` and that
-test says the copy must follow. Installing and removing
+every 2.5 % from 0 % to 100 %, in six rows of seven, sent with Print-Job.
+The job carries its own attributes: the dithering, halftone cell and
+Normal's toner saving being edited, saved or not, and the straight ink line
+(50/100) whatever the ink levels, so the defaults are left alone. Each
+patch's grey is the one the linked encoder's `device_gray_to_toner` turns
+into the toner nearest its ink level. Installing and removing
 stay the packages' job: `InstallSisterDrivers.pkg` has a second component,
 `com.ruinelson.sisterhl2030.pkg.app`, that puts the app in `/Applications`,
 and the uninstall scripts delete it. The distribution selects that
@@ -456,13 +478,16 @@ driver's (`#GitTag` would read the previous release, since packages are
 built before the tag), and signs it with the binaries' identity. So the
 packaging script now also needs `sdgen`, `sdcassette`, `sdbundler` and
 `npm` on the `PATH`, and it rewrites the committed
-`App/Sources/SDBundlerMailbox/AppIdentity.swift` with that version.
+`App/Sources/SDBundlerMailbox/AppIdentity.swift` with that version. It
+deletes `App/.bundlerBuild` first, so a release builds the app from
+nothing, and refuses an app whose resources are anything but its one
+`test_target.png`.
 
-The app treats a daemon whose answer lacks any of the six `xxx-default`
+The app treats a daemon whose answer lacks any of the seven `xxx-default`
 attributes as too old for the settings, rather than showing defaults it
 doesn't have and failing to save them. `swift test`
 in `App/` starts `build/sister-printer-app` on a free port, with its state
-in a temporary directory, and round-trips all six settings through the
+in a temporary directory, and round-trips all seven settings through the
 app's client; it skips that suite until the driver is built with
 `SISTER_WITH_PAPPL`.
 

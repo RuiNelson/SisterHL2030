@@ -62,10 +62,11 @@ function(sister_strip tgt)
     COMMENT "Stripping ${tgt}")
 endfunction()
 
-add_library(sisterhl2030_encoder
+add_library(sisterhl2030_encoder STATIC
   src/encoder/job.cc
   src/encoder/line.cc
   src/encoder/halftone.cc
+  src/encoder/sister_encoder.cc
 )
 target_include_directories(sisterhl2030_encoder PUBLIC src)
 target_compile_options(sisterhl2030_encoder PRIVATE

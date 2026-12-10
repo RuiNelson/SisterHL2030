@@ -289,9 +289,34 @@ def check_print_style(work, ipp_port, env, procs, normal_job):
               file=sys.stderr)
         failures += 1
 
+    # The halftone cell: the default is the calibrated 4, so asking for it
+    # changes nothing; another cell is another screen; and a cell out of range
+    # is clamped to the nearest, never refused.
+    mark = log.stat().st_size
+    cell4 = submit_capture(ipp_port, current, ("print-quality=4", "halftone-cell=4"))
+    cell6 = submit_capture(ipp_port, current, ("print-quality=4", "halftone-cell=6"))
+    cell_big = submit_capture(ipp_port, current, ("print-quality=4", "halftone-cell=99"))
+    tail = log.read_text(errors="replace")[mark:]
+    if cell4 != stored_job:
+        print("FAIL: cell: halftone-cell=4 is not the default screen",
+              file=sys.stderr)
+        failures += 1
+    if cell6 == cell4:
+        print("FAIL: cell: halftone-cell=6 printed the same bytes as 4",
+              file=sys.stderr)
+        failures += 1
+    if "Halftone cell 6." not in tail or "Halftone cell 7." not in tail:
+        print("FAIL: cell: the job's halftone-cell was not used, or 99 was not "
+              "clamped to 7", file=sys.stderr)
+        failures += 1
+    if not cell_big:
+        print("FAIL: cell: halftone-cell=99 printed nothing", file=sys.stderr)
+        failures += 1
+
     if failures == 0:
         print("ok style: pencil by default, newspaper per job, as a stored "
-              "default, and after a restart")
+              "default, and after a restart; halftone cells 4, 6 and a "
+              "clamped 99")
     return failures
 
 

@@ -156,7 +156,16 @@ h1.doc-heading {
   flex: 1;
 }
 .sample {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  width: 400px;
+}
+.sample__figure {
   margin: 0;
+}
+.sample .soho-slider {
+  max-width: none;
 }
 /* The two samples sit on top of each other. Changing style is the ChoiceGroup's motion: the print that leaves fades
    and lifts 8px away while the new one settles down into place, 260 ms, ease-out. */
@@ -185,7 +194,7 @@ h1.doc-heading {
   transform: none;
   transition-delay: 60ms;
 }
-.sample figcaption {
+.sample__figure figcaption {
   margin-top: var(--space-3);
   font-size: 14px;
   line-height: 18px;

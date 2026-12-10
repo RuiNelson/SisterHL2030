@@ -71,6 +71,7 @@ constexpr const char* kTonerSaveFine = "toner-save-fine";
 // "The user's ink curve" in encoder/halftone.h.
 constexpr const char* kInkMidPoint = "ink-mid-point";
 constexpr const char* kInkSaturationPoint = "ink-saturation-point";
+constexpr const char* kHalftoneCell = "halftone-cell";
 
 // Labels for the web UI. PAPPL looks a vendor attribute up by its own name,
 // and each value as "name.value"; without these the page shows the raw
@@ -88,7 +89,8 @@ std::string web_strings() {
       "\"toner-save-normal\" = \"Toner save in Normal\";\n"
       "\"toner-save-fine\" = \"Toner save in Fine\";\n"
       "\"ink-mid-point\" = \"Ink mid point (0.1 %)\";\n"
-      "\"ink-saturation-point\" = \"Ink saturation point (0.1 %)\";\n";
+      "\"ink-saturation-point\" = \"Ink saturation point (0.1 %)\";\n"
+      "\"halftone-cell\" = \"Halftone cell (pixels)\";\n";
   return strings;
 }
 
@@ -105,6 +107,8 @@ struct JobSettings {
   bool toner_save_normal = kTonerSaveNormalDefault;
   bool toner_save_fine = kTonerSaveFineDefault;
   sisterhl2030::InkCurve ink;
+  // The clustered screen's dot radius; a dispersed screen ignores it.
+  unsigned cell = sisterhl2030::kAm45Cell;
 };
 
 // How long one status transaction may hold the USB device. It runs between
@@ -381,6 +385,18 @@ JobSettings job_settings(pappl_job_t* job, const pappl_pr_options_t* options) {
   papplLogJob(job, PAPPL_LOGLEVEL_INFO, "Print style '%s' (%s): %s screen.",
               settings.screen->style, from, settings.screen->name);
 
+  // Clamped rather than refused: the web UI and `modify` can store any
+  // integer, and the nearest cell is what was meant.
+  settings.cell = sisterhl2030::with_cell(
+                      sisterhl2030::kAm45Screen,
+                      static_cast<unsigned>(std::max(
+                          0, setting_int(options, attrs, kHalftoneCell,
+                                         static_cast<int>(sisterhl2030::kAm45Cell)))))
+                      .cell;
+  if (settings.screen->clustered) {
+    papplLogJob(job, PAPPL_LOGLEVEL_INFO, "Halftone cell %u.", settings.cell);
+  }
+
   settings.toner_save_draft =
       setting_bool(options, attrs, kTonerSaveDraft, kTonerSaveDraftDefault);
   settings.toner_save_normal =
@@ -565,7 +581,8 @@ bool rendpage(pappl_job_t* job, pappl_pr_options_t* options,
   // physical erosion length per screen drives every mode, and ECONOMODE is no
   // part of it. See "Engine dot transfer" and "Per-screen calibration" in
   // encoder/halftone.h.
-  const sisterhl2030::ScreenCalibration& screen = *state->settings.screen;
+  const sisterhl2030::ScreenCalibration screen =
+      sisterhl2030::with_cell(*state->settings.screen, state->settings.cell);
   const sisterhl2030::DotTransfer dt =
       sisterhl2030::engine_transfer(screen, grid);
   // The user's ink curve goes first: it says how much toner each grey should
@@ -606,12 +623,7 @@ bool rendpage(pappl_job_t* job, pappl_pr_options_t* options,
               "Received %u of %u raster lines.", state->lines_seen,
               state->height);
 
-  if (screen.clustered) {
-    sisterhl2030::clustered_dot_45(state->toner.data(), width, height,
-                                   screen.cell);
-  } else {
-    sisterhl2030::atkinson(state->toner.data(), width, height);
-  }
+  sisterhl2030::dither(screen, state->toner.data(), width, height);
 
   // The bitmap the printer wants is square at PageParams::resolution: at 1200
   // it is twice the 600 dpi page on BOTH axes (docs/protocol.md, `paperinf`),
@@ -1027,13 +1039,14 @@ bool driver_cb(pappl_system_t* system, const char* driver_name,
   // The settings: see kPrintStyle and its neighbours. PAPPL owns them from
   // here on, including the defaults the user stores, which it reloads from
   // its state file after this callback has set the built-in ones.
-  driver_data->num_vendor = 6;
+  driver_data->num_vendor = 7;
   driver_data->vendor[0] = kPrintStyle;
   driver_data->vendor[1] = kTonerSaveDraft;
   driver_data->vendor[2] = kTonerSaveNormal;
   driver_data->vendor[3] = kTonerSaveFine;
   driver_data->vendor[4] = kInkMidPoint;
   driver_data->vendor[5] = kInkSaturationPoint;
+  driver_data->vendor[6] = kHalftoneCell;
   const char* styles[sizeof(sisterhl2030::kScreens) /
                      sizeof(sisterhl2030::kScreens[0])];
   for (size_t i = 0; i < sizeof(styles) / sizeof(styles[0]); ++i) {
@@ -1071,6 +1084,12 @@ bool driver_cb(pappl_system_t* system, const char* driver_name,
   ippAddInteger(*driver_attrs, IPP_TAG_PRINTER, IPP_TAG_INTEGER,
                 "ink-saturation-point-default",
                 sisterhl2030::kInkSaturationPointDefault);
+  ippAddRange(*driver_attrs, IPP_TAG_PRINTER, "halftone-cell-supported",
+              static_cast<int>(sisterhl2030::kHalftoneCellMin),
+              static_cast<int>(sisterhl2030::kHalftoneCellMax));
+  ippAddInteger(*driver_attrs, IPP_TAG_PRINTER, IPP_TAG_INTEGER,
+                "halftone-cell-default",
+                static_cast<int>(sisterhl2030::kAm45Cell));
 
   return true;
 }

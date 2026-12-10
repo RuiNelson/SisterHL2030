@@ -85,6 +85,7 @@ struct IPPTests {
         settings.tonerSaveNormal = false
         settings.inkMidPoint = 35.5
         settings.inkSaturationPoint = 90
+        settings.halftoneCell = 6
         let echoed = IPPMessage(code: 0, requestID: 1, attributes: settings.attributes)
         #expect(PrinterSettings(response: try IPPMessage.decode(echoed.encoded())) == settings)
         #expect(Set(settings.attributes.map(\.name)) == Set(PrinterSettings.attributeNames).subtracting(["print-style-supported"]))

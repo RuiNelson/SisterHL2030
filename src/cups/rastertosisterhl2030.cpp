@@ -321,7 +321,13 @@ int main(int argc, char* argv[]) {
     }
     screen_for_job = &sisterhl2030::kDefaultScreen;
   }
-  const sisterhl2030::ScreenCalibration& screen = *screen_for_job;
+  // The clustered screen's cell, `halftone-cell`, clamped as the printer
+  // application does.
+  const sisterhl2030::ScreenCalibration screen = sisterhl2030::with_cell(
+      *screen_for_job,
+      static_cast<unsigned>(std::max(
+          0, option_int(options, "halftone-cell",
+                        static_cast<int>(sisterhl2030::kAm45Cell)))));
 
   // The printer application's other settings, under the same names and with
   // the same defaults, so this reference path keeps making the same bits.
@@ -510,12 +516,7 @@ int main(int argc, char* argv[]) {
                        dt.max_toner * 100.0f,
                        transfer[64], transfer[128], transfer[191]);
           sisterhl2030::apply_transfer(toner.data(), toner.size(), transfer);
-          if (screen.clustered) {
-            sisterhl2030::clustered_dot_45(toner.data(), out_w, out_h,
-                                           screen.cell);
-          } else {
-            sisterhl2030::atkinson(toner.data(), out_w, out_h);
-          }
+          sisterhl2030::dither(screen, toner.data(), out_w, out_h);
         } else {
           // 1-bit resampled onto another grid: the box average produced
           // 0..255 again, so re-threshold.

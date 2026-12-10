@@ -26,8 +26,6 @@ void usage() {
       << "  --style S   only that print style (see --list-styles), alone and at\n"
       << "              the image's own size: one pixel is one dot\n"
       << "  --list-styles  each print style's keyword and title, tab-separated\n"
-      << "  --toner-table  the toner (0-255) each sGray value (0-255) asks for,\n"
-      << "              tab-separated, as the driver converts a grey page\n"
       << "  --cell N    AM screen dot radius in pixels (default 4, ~106 lpi\n"
       << "              / 32 levels at 600 dpi)\n"
       << "  image       JPEG/PNG/TIFF/BMP (converted with sips on macOS)\n"
@@ -310,15 +308,6 @@ int main(int argc, char** argv) {
     if (std::strcmp(a, "--list-styles") == 0) {
       for (const sisterhl2030::ScreenCalibration* screen : sisterhl2030::kScreens) {
         std::cout << screen->style << '\t' << screen->title << '\n';
-      }
-      return 0;
-    }
-    if (std::strcmp(a, "--toner-table") == 0) {
-      for (int gray = 0; gray <= 255; ++gray) {
-        std::cout << gray << '\t'
-                  << static_cast<int>(sisterhl2030::device_gray_to_toner(
-                         static_cast<uint8_t>(gray)))
-                  << '\n';
       }
       return 0;
     }

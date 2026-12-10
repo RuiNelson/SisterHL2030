@@ -10,9 +10,9 @@ import UniformTypeIdentifiers
 ///
 /// It is what the user reads the ink levels off: which ink level looks like which darkness on this printer. So it
 /// prints with no ink levels of its own, the driver's straight line, and each patch asks for exactly its ink level,
-/// the toner the ink curve would hand on. Only what changes how an ink level looks goes with it: the dithering and
-/// the toner saving, at Normal quality. Each patch is 1.5 cm square, enough to judge a grey and little toner to spend,
-/// in six rows of seven; the last has six.
+/// the toner the ink curve would hand on. Only what changes how an ink level looks goes with it: the dithering, its
+/// halftone cell and the toner saving, at Normal quality. Each patch is 1.5 cm square, enough to judge a grey and
+/// little toner to spend, in six rows of seven; the last has six.
 ///
 /// It goes to the printer application as a greyscale PNG, which PAPPL rasterises itself. The PNG carries its
 /// resolution, so with `print-scaling=none` it prints at its true size, centred on the sheet: 7.5 × 10 inches, which
@@ -32,17 +32,16 @@ struct CalibrationPage: Sendable {
         (Int(size.width) * pixelsPerInch / 72, Int(size.height) * pixelsPerInch / 72)
     }
 
-    /// The settings being edited, whose dithering and toner saving the page prints with: not their ink levels.
+    /// The settings being edited, whose dithering, halftone cell and toner saving the page prints with: not their ink
+    /// levels.
     var settings: PrinterSettings
-    /// The print style's name, as people see it, such as "Atkinson".
-    var styleTitle: String
     /// The driver's version, if it is installed.
     var driverVersion: String?
     /// When the page was made.
     var date: Date
 
-    /// How the page prints, as the job's own settings: the settings' dithering and Normal's toner saving, the
-    /// straight ink line whatever the settings' ink levels, in Normal quality and at its true size.
+    /// How the page prints, as the job's own settings: the settings' dithering, at their halftone cell, and Normal's
+    /// toner saving, the straight ink line whatever the settings' ink levels, in Normal quality and at its true size.
     static func jobAttributes(_ settings: PrinterSettings) -> [IPPAttribute] {
         func attribute(_ name: String, _ value: IPPValue) -> IPPAttribute {
             IPPAttribute(group: IPPTag.jobAttributes, name: name, values: [value])
@@ -50,6 +49,7 @@ struct CalibrationPage: Sendable {
         let straight = PrinterSettings.defaults
         return [
             attribute("print-style", .string(tag: IPPTag.keyword, settings.style)),
+            attribute("halftone-cell", .integer(Int32(settings.halftoneCell))),
             attribute("toner-save-normal", .boolean(settings.tonerSaveNormal)),
             attribute("ink-mid-point", .integer(PrinterSettings.tenths(straight.inkMidPoint))),
             attribute("ink-saturation-point", .integer(PrinterSettings.tenths(straight.inkSaturationPoint))),
@@ -67,7 +67,7 @@ struct CalibrationPage: Sendable {
     }
 
     /// The toner the driver makes of each grey.
-    private static let tonerOfGray = (0 ... 255).map { LaserCurve.toner(gray: UInt8($0)) }
+    private static let tonerOfGray = (0 ... 255).map { Dithering.toner(gray: UInt8($0)) }
 
     /// An ink level as the page labels it, always to a tenth, as the app shows it: "50.0 %", "52.5 %".
     static func label(_ inkLevel: Double) -> String {
@@ -172,7 +172,14 @@ struct CalibrationPage: Sendable {
     /// How it prints, in a line.
     private var summary: String {
         let toner = settings.tonerSaveNormal ? "toner save on" : "toner save off"
-        return "\(styleTitle) dithering, Normal quality, \(toner)."
+        let cell = Dithering.hasCell(settings.style)
+            ? ", cell \(settings.halftoneCell) (\(Self.linesPerInch(cell: settings.halftoneCell)) lpi)" : ""
+        return "\(Dithering.title(of: settings.style)) dithering\(cell), Normal quality, \(toner)."
+    }
+
+    /// A halftone cell's screen ruling at 600 dpi, in lines per inch: the dots are a cell's radius times √2 apart.
+    static func linesPerInch(cell: Int) -> Int {
+        Int((600 / (Double(cell) * 2.0.squareRoot())).rounded())
     }
 
     /// The driver and the date, in a line.
@@ -202,34 +209,5 @@ struct CalibrationPage: Sendable {
         context.textMatrix = .identity
         context.textPosition = CGPoint(x: x - anchor * width, y: baseline)
         CTLineDraw(line, context)
-    }
-}
-
-/// The driver's laser curve for a grey page: how much toner each sGray value asks for, before any ink levels. A copy of
-/// `device_gray_to_toner` in `src/encoder/halftone.cc`, which `CalibrationPageTests` holds it to through
-/// `sister-preview --toner-table`.
-enum LaserCurve {
-    /// The toner, 0 to 255, a grey asks for, 0 black to 255 white.
-    static func toner(gray: UInt8) -> Int {
-        // sRGB to linear light and back: for a neutral the luminance weights sum to 1, so this is the round trip the
-        // driver makes, rounding and all.
-        let value = Float(gray) / 255
-        let linear = value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
-        let luminance = min(max(0.2126 * linear + 0.7152 * linear + 0.0722 * linear, 0), 1)
-        let encoded = luminance <= 0.0031308 ? luminance * 12.92 : 1.055 * pow(luminance, 1 / 2.4) - 0.055
-        return coverage(blackness: 1 - encoded)
-    }
-
-    /// Highlights near gamma 1, shadows and midtones blending to gamma 1.8.
-    private static func coverage(blackness: Float) -> Int {
-        let highlightGamma: Float = 1.0
-        let shadowGamma: Float = 1.8
-        let blendStart: Float = 0.12
-        let blendSpan: Float = 0.55
-        let blackness = min(max(blackness, 0), 1)
-        var t = min(max((blackness - blendStart) / blendSpan, 0), 1)
-        t = t * t * (3 - 2 * t)
-        let gamma = highlightGamma + (shadowGamma - highlightGamma) * t
-        return min(max(lround(Double(pow(blackness, gamma) * 255)), 0), 255)
     }
 }

@@ -6,12 +6,6 @@ import ImageIO
 @testable import SisterHL2030
 import Testing
 
-/// The repository's sister-preview, whose `--toner-table` is the driver's own laser curve.
-private let preview = URL(fileURLWithPath: #filePath)
-    .deletingLastPathComponent()
-    .appending(path: "../../../build/sister-preview")
-    .standardizedFileURL
-
 /// The ink calibration page: its size, its patches and how it asks to be printed.
 ///
 /// Set `SISTER_CALIBRATION_PNG` to a path to keep the page the test draws, to look at it.
@@ -23,9 +17,9 @@ struct CalibrationPageTests {
             tonerSaveNormal: false,
             tonerSaveFine: false,
             inkMidPoint: 35.5,
-            inkSaturationPoint: 85
+            inkSaturationPoint: 85,
+            halftoneCell: 6
         ),
-        styleTitle: "Newspaper",
         driverVersion: "1.1.1+0123456789ab",
         date: Date(timeIntervalSince1970: 1_800_000_000)
     )
@@ -57,25 +51,11 @@ struct CalibrationPageTests {
         }
     }
 
-    /// Every ink level's grey is, of all 256, the one the driver itself turns into the toner nearest that level.
-    @Test(.enabled(if: FileManager.default.isExecutableFile(atPath: preview.path)))
-    func asksForTheTonerNearestEachInkLevelAsTheDriverConvertsIt() throws {
-        let tool = Process()
-        tool.executableURL = preview
-        tool.arguments = ["--toner-table"]
-        let output = Pipe()
-        tool.standardOutput = output
-        try tool.run()
-        let data = output.fileHandleForReading.readDataToEndOfFile()
-        tool.waitUntilExit()
-        let driver = String(decoding: data, as: UTF8.self).split(separator: "\n").compactMap { line in
-            line.split(separator: "\t").last.flatMap { Int($0) }
-        }
-        try #require(driver.count == 256)
-        // The app's copy of the curve agrees with the driver's on every grey.
-        for gray in 0 ... 255 {
-            #expect(LaserCurve.toner(gray: UInt8(gray)) == driver[gray], "grey \(gray)")
-        }
+    /// Every ink level's grey is, of all 256, the one the driver's encoder, which the app links, turns into the toner
+    /// nearest that level.
+    @Test func asksForTheTonerNearestEachInkLevelAsTheDriverConvertsIt() {
+        let driver = (0 ... 255).map { Dithering.toner(gray: UInt8($0)) }
+        #expect(driver.first == 255 && driver.last == 0)
         for level in CalibrationPage.steps {
             let target = lround(level * 255 / 100)
             let nearest = driver.map { abs($0 - target) }.min() ?? 0
@@ -131,6 +111,7 @@ struct CalibrationPageTests {
         // The straight line, whatever the settings' own ink levels (35.5 % and 85 % here), in tenths of a percent.
         #expect(values["ink-mid-point"] == [.integer(500)])
         #expect(values["ink-saturation-point"] == [.integer(1000)])
+        #expect(values["halftone-cell"] == [.integer(6)])
         #expect(values["print-quality"] == [.enumeration(4)])
         #expect(values["print-scaling"] == [.string(tag: IPPTag.keyword, "none")])
     }

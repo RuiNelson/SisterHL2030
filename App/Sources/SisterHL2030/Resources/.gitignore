@@ -1,0 +1,2 @@
+# The test target at 800 x 560, which Scripts/BuildFrontend.py writes on every build. Not committed.
+test_target.png

@@ -380,11 +380,15 @@ APP_PATH="$APP_ROOT/Applications/Sister HL2030.app"
 rm -rf "$APP_ROOT"
 mkdir -p "$APP_ROOT/Applications"
 ditto "$APP_SRC/Distributables/Sister HL2030.app" "$APP_PATH"
-# The app declares no resources, so it must carry no resource bundle.
-stray_bundles=$(find "$APP_PATH/Contents/Resources" -maxdepth 1 \( -name '*.bundle' -o -name '*.resources' \))
-if [ -n "$stray_bundles" ]; then
-  echo "The app carries resource bundles it does not declare:" >&2
-  echo "$stray_bundles" >&2
+# The app declares one resource, the image its dithering samples are made of,
+# so it carries exactly one resource bundle with exactly that in it.
+app_bundle="$APP_PATH/Contents/Resources/SisterHL2030_SisterHL2030.bundle"
+stray_bundles=$(find "$APP_PATH/Contents/Resources" -maxdepth 1 \( -name '*.bundle' -o -name '*.resources' \) \
+  ! -path "$app_bundle")
+stray_files=$(find "$app_bundle/Contents/Resources" -type f ! -name test_target.png 2>/dev/null)
+if [ -n "$stray_bundles" ] || [ -n "$stray_files" ] || [ ! -f "$app_bundle/Contents/Resources/test_target.png" ]; then
+  echo "The app's resources are not the one it declares, test_target.png:" >&2
+  echo "$stray_bundles$stray_files" >&2
   exit 1
 fi
 if [ "$SIGNED" = 1 ]; then

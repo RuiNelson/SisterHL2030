@@ -48,10 +48,13 @@ quality modes, AirPrint, supply levels — is identical either way.
   dithering, the technique classic Mac graphics software used), giving a
   soft, sketchy texture like pencil shading. Smoother gradients on photos;
   softer edges on line art and text.
-* **Newspaper style** — dots are grouped into a crisp, evenly-spaced grid,
-  the way a halftone photo looks in a printed newspaper. Better for
+* **Halftone** — dots are grouped into a crisp, evenly-spaced grid,
+  the way a photo looks in a printed newspaper. Better for
   documents, line art, small text, and color graphics: the pattern is
-  clearer on this printer, at the cost of a coarser look on photos.
+  clearer on this printer, at the cost of a coarser look on photos. Its
+  cell size sets how coarse the grid is, from 3 (a fine 141 lines per inch,
+  fewer greys) to 7 (a coarse 61, more greys); out of the box it is 4, about
+  106 lines per inch.
 
 To switch, open **Sister HL2030** from Applications on the Mac the printer is
 plugged into; the installer puts it there on macOS 14 or later, and it needs
@@ -64,18 +67,21 @@ Both have the other settings too:
 * **Toner save in Draft, Normal and Fine**: whether each quality mode uses
   the printer's own toner saving. Out of the box, Draft and Normal do and
   Fine does not.
-* **Ink at mid-grey** and **Ink at black**: how much toner a 50 % grey and
-  full black ask for, in percent; white always gets none. Out of the box
-  they are 50 and 100, which prints exactly as the driver is calibrated.
+* **Ink levels**: how much toner 50 % darkness (the mid point) and full
+  darkness (the saturation point) ask for; no darkness always gets none.
+  Out of the box they are 50 % and 100 %, which prints exactly as the
+  driver is calibrated. The app moves them in half percents and prints a
+  calibration page of squares from 0 % to 100 % ink to choose them by.
 
 Not sure which? Atkinson is the one this driver has always shipped
-with — reach for Newspaper style if what you print is mostly documents,
+with — reach for Halftone if what you print is mostly documents,
 line art, text, or color graphics rather than photos. If you had installed
-Newspaper style from an earlier release, updating keeps it.
+the Newspaper style package from an earlier release, updating keeps it, as
+Halftone.
 
-| Newspaper style | Atkinson |
+| Halftone | Atkinson |
 | :---: | :---: |
-| ![Newspaper style halftone](docs/am_ht.png) | ![Atkinson halftone](docs/fm_ht.png) |
+| ![Halftone](docs/am_ht.png) | ![Atkinson](docs/fm_ht.png) |
 
 ## Installing
 
@@ -121,7 +127,7 @@ Sister HL2030 app.
   the printer is connected to one Mac over USB and that Mac is awake.
 * **Correct scaling**: pages print at 100% by default.
 * **Good-looking output**: a choice of two halftone styles for photos and
-  shading, Atkinson or Newspaper (see above), each tuned for this printer's
+  shading, Atkinson or Halftone (see above), each tuned for this printer's
   resolutions, and switchable at any time.
 * **Toner and drum levels**: shown right in System Settings' Supply Levels
   panel, same as a modern printer.
@@ -184,7 +190,8 @@ files that ship in each release: `InstallSisterDrivers` plus the two
 uninstallers. Their binaries are universal (arm64 + x86_64).
 
 The style is the printer application's `print-style` attribute (`pencil`,
-which is Atkinson, or `newspaper`), read at the start of every job: the job's own value if it
+which is Atkinson, or `newspaper`, which is Halftone, with its cell in
+`halftone-cell`), read at the start of every job: the job's own value if it
 sent one, otherwise the printer's stored default. From a Terminal:
 
 ```sh

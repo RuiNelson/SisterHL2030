@@ -540,6 +540,23 @@ void apply_transfer(uint8_t* toner, size_t n, const std::vector<uint8_t>& lut) {
   }
 }
 
+ScreenCalibration with_cell(const ScreenCalibration& screen, unsigned cell) {
+  ScreenCalibration chosen = screen;
+  if (chosen.clustered) {
+    chosen.cell = std::clamp(cell, kHalftoneCellMin, kHalftoneCellMax);
+  }
+  return chosen;
+}
+
+void dither(const ScreenCalibration& screen, uint8_t* toner, unsigned width,
+            unsigned height) {
+  if (screen.clustered) {
+    clustered_dot_45(toner, width, height, screen.cell);
+  } else {
+    atkinson(toner, width, height);
+  }
+}
+
 bool ink_curve_valid(const InkCurve& curve) {
   return curve.saturation_point >= 1 && curve.saturation_point <= kInkScale &&
          curve.mid_point > 0 && curve.mid_point < curve.saturation_point;

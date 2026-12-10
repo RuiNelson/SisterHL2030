@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import styleCatalogue from './assets/samples/styles.json'
 import thumbDown from './assets/thumb-down.svg?raw'
 import thumbUp from './assets/thumb-up.svg?raw'
 import {
   MainWindow,
+  type DitheringStyle,
   type DriverState,
   type MainWindowView,
   type PrinterSettings,
@@ -15,19 +15,32 @@ import { connected, useView } from './useView'
 const initial: MainWindowView = {
   driver: { daemonRunning: false, printerRegistered: false, settingsSupported: false },
   styles: [],
+  dithering: [],
+  cellMin: 3,
+  cellMax: 7,
   supplies: [],
   failed: false,
 }
 
-/** Every print style's sample, rendered from the encoder on each build, by keyword: `pencil` -> its PNG's URL. */
-const samples: Record<string, string> = Object.fromEntries(
-  Object.entries(
-    import.meta.glob<string>('./assets/samples/*.png', { eager: true, query: '?url', import: 'default' }),
-  ).map(([path, url]) => [path.replace(/^.*\/(.+)\.png$/, '$1'), url]),
-)
+/** How the app's encoder describes a style; a keyword it doesn't know is shown as it is, without a cell. */
+function describe(dithering: readonly DitheringStyle[], style: string): DitheringStyle {
+  return (
+    dithering.find((entry) => entry.style === style) ?? {
+      style,
+      title: style.charAt(0).toUpperCase() + style.slice(1),
+      hasCell: false,
+    }
+  )
+}
 
-/** Each style's title, from the encoder's list as the build found it: `pencil` -> `Atkinson`. */
-const titles: Record<string, string> = Object.fromEntries(styleCatalogue.map((entry) => [entry.style, entry.title]))
+/** A halftone cell's screen ruling at 600 dpi: its dots are the cell's radius times √2 apart. */
+const linesPerInch = (cell: number) => Math.round(600 / (cell * Math.SQRT2))
+
+/**
+ * The samples drawn so far, by style and cell: going back to a cell, or to a style, shows it at once. Swift draws
+ * each with the driver's encoder when it is first asked for.
+ */
+const sampleCache = new Map<string, string>()
 
 /** The driver's own ink curve, a straight line: what Reset goes back to. */
 const inkDefaults = { inkMidPoint: 50, inkSaturationPoint: 100 }
@@ -62,7 +75,7 @@ export function Page() {
   const [confirmingPrint, setConfirmingPrint] = useState(false)
   const print = () => {
     setConfirmingPrint(false)
-    if (draft && connected) MainWindow.printCalibrationPage(draft, titles[draft.style] ?? draft.style)
+    if (draft && connected) MainWindow.printCalibrationPage(draft)
   }
   const failure = view.failed ? view.message : undefined
 
@@ -118,7 +131,7 @@ export function Page() {
       <main className="soho-content">
         {section === 'status' && <Status view={view} busy={busy} />}
         {section !== 'status' && !draft && <Unavailable driver={view.driver} busy={busy} />}
-        {section === 'style' && draft && <Style styles={view.styles} settings={draft} change={change} />}
+        {section === 'style' && draft && <Style view={view} settings={draft} change={change} />}
         {section === 'toner' && draft && <Toner settings={draft} change={change} />}
         {section === 'ink' && draft && (
           <Ink
@@ -146,7 +159,7 @@ export function Page() {
             </>
           }
         >
-          <CalibrationSummary settings={draft} saved={view.settings} />
+          <CalibrationSummary settings={draft} saved={view.settings} dithering={view.dithering} />
         </Dialog>
       )}
       <Dialog
@@ -213,9 +226,21 @@ function Dialog({
  * What the calibration page is for, and what it prints with: the dithering and Normal's toner saving, which change
  * how an ink level looks. Not the ink levels, which the page is there to choose.
  */
-function CalibrationSummary({ settings, saved }: { settings: PrinterSettings; saved?: PrinterSettings }) {
+function CalibrationSummary({
+  settings,
+  saved,
+  dithering,
+}: {
+  settings: PrinterSettings
+  saved?: PrinterSettings
+  dithering: readonly DitheringStyle[]
+}) {
+  const style = describe(dithering, settings.style)
   const unsaved =
-    saved !== undefined && (settings.style !== saved.style || settings.tonerSaveNormal !== saved.tonerSaveNormal)
+    saved !== undefined &&
+    (settings.style !== saved.style ||
+      settings.tonerSaveNormal !== saved.tonerSaveNormal ||
+      (style.hasCell && settings.halftoneCell !== saved.halftoneCell))
   return (
     <>
       <p>
@@ -224,7 +249,15 @@ function CalibrationSummary({ settings, saved }: { settings: PrinterSettings; sa
       </p>
       <dl className="facts">
         <dt>Algorithm</dt>
-        <dd>{titles[settings.style] ?? settings.style}</dd>
+        <dd>{style.title}</dd>
+        {style.hasCell && (
+          <>
+            <dt>Cell Size</dt>
+            <dd>
+              {settings.halftoneCell} ({linesPerInch(settings.halftoneCell)} lpi)
+            </dd>
+          </>
+        )}
         <dt>Toner Save</dt>
         <dd>{settings.tonerSaveNormal ? 'On' : 'Off'}</dd>
       </dl>
@@ -351,18 +384,38 @@ function Unavailable({ driver, busy }: { driver: DriverState; busy: boolean }) {
 }
 
 /**
- * The halftone style: every style the driver offers, in its order, with what each makes of the test target.
- *
- * The list is the driver's, not the page's, so a new dithering algorithm shows up here as soon as the driver has it. A
- * style this build of the app has no sample for still appears, with its keyword as its name and an empty sheet.
+ * The dithering: the driver's styles, each shown as what it makes of the test target, drawn by the app with the
+ * driver's own encoder. A style with a halftone cell gets its cell's control under the picture, which redraws it live.
  */
-function Style({ styles, settings, change }: { styles: readonly string[]; settings: PrinterSettings; change: Change }) {
-  const options = (styles.length > 0 ? styles : [settings.style]).map((style) => ({
-    style,
-    title: titles[style] ?? style.charAt(0).toUpperCase() + style.slice(1),
-    sample: samples[style] as string | undefined,
-  }))
+function Style({ view, settings, change }: { view: MainWindowView; settings: PrinterSettings; change: Change }) {
+  const options = (view.styles.length > 0 ? view.styles : [settings.style]).map((style) =>
+    describe(view.dithering, style),
+  )
   const chosen = options.find((option) => option.style === settings.style) ?? options[0]
+  const cell = settings.halftoneCell
+  const key = (option: DitheringStyle) => `${option.style}@${option.hasCell ? cell : 0}`
+
+  // Each style's sample at the cell being edited: from the cache, or drawn by Swift and then cached. A result that
+  // comes back after the cell has moved on is kept in the cache but not shown.
+  const [, redraw] = useState(0)
+  const keys = options.map(key).join(' ')
+  useEffect(() => {
+    if (!connected) return
+    let current = true
+    for (const option of options) {
+      const wanted = key(option)
+      if (sampleCache.has(wanted)) continue
+      MainWindow.sample(option.style, cell).then((url) => {
+        if (url) sampleCache.set(wanted, url)
+        if (current) redraw((n) => n + 1)
+      })
+    }
+    return () => {
+      current = false
+    }
+    // The options and their cells are all in `keys`.
+  }, [keys])
+
   return (
     <section>
       <h1 className="doc-heading">Dithering</h1>
@@ -382,26 +435,42 @@ function Style({ styles, settings, change }: { styles: readonly string[]; settin
             </label>
           ))}
         </fieldset>
-        <figure className="sample">
-          {/* 800 x 560 dots shown at 400 x 280: on a 2x screen, one screen pixel is one printed dot at 600 dpi. Every
-              sample stays in the page, stacked, so changing style cross-fades between them. */}
-          <div className="sample__prints">
-            {options.map((option) =>
-              option.sample ? (
-                <img
-                  key={option.style}
-                  className={option === chosen ? 'is-shown' : undefined}
-                  src={option.sample}
-                  width={400}
-                  height={280}
-                  alt={option === chosen ? `The test target dithered with ${option.title}, dot for dot at 600 dpi.` : ''}
-                  aria-hidden={option === chosen ? undefined : true}
-                />
-              ) : null,
-            )}
-          </div>
-          <figcaption>Simulated at 600 dpi, one screen pixel per dot: 1.33 × 0.93 inches.</figcaption>
-        </figure>
+        <div className="sample">
+          <figure className="sample__figure">
+            {/* 800 x 560 dots shown at 400 x 280: on a 2x screen, one screen pixel is one printed dot at 600 dpi.
+                Every sample stays in the page, stacked, so changing style cross-fades between them. */}
+            <div className="sample__prints">
+              {options.map((option) => {
+                const url = sampleCache.get(key(option))
+                return url ? (
+                  <img
+                    key={option.style}
+                    className={option === chosen ? 'is-shown' : undefined}
+                    src={url}
+                    width={400}
+                    height={280}
+                    alt={
+                      option === chosen ? `The test target dithered with ${option.title}, dot for dot at 600 dpi.` : ''
+                    }
+                    aria-hidden={option === chosen ? undefined : true}
+                  />
+                ) : null
+              })}
+            </div>
+            <figcaption>Simulated at 600 dpi, one screen pixel per dot: 1.33 × 0.93 inches.</figcaption>
+          </figure>
+          {chosen.hasCell && (
+            <Slider
+              label="Cell Size"
+              min={view.cellMin}
+              max={view.cellMax}
+              step={1}
+              value={cell}
+              format={(value) => `${value} (${linesPerInch(value)} lpi)`}
+              onChange={(halftoneCell) => change({ halftoneCell })}
+            />
+          )}
+        </div>
       </div>
     </section>
   )
@@ -515,26 +584,32 @@ function Ink({
   )
 }
 
-/** A continuous slider, as the design system draws it, holding percentages in the ink step. */
+/** A continuous slider, as the design system draws it, that lands on its steps. */
 function Slider({
   label,
   min,
   max,
   value,
   onChange,
+  step = inkStep,
+  format = inkLabel,
 }: {
   label: string
   min: number
   max: number
   value: number
   onChange: (value: number) => void
+  /** What it moves in; the ink step by default. */
+  step?: number
+  /** How it shows its value; as an ink level by default. */
+  format?: (value: number) => string
 }) {
   const fill = max > min ? ((value - min) / (max - min)) * 100 : 100
   return (
     <label className="soho-slider">
       <span className="soho-slider__head">
         <span className="soho-slider__label">{label}</span>
-        <output className="soho-slider__value">{inkLabel(value)}</output>
+        <output className="soho-slider__value">{format(value)}</output>
       </span>
       <input
         className="soho-slider__input"
@@ -544,7 +619,7 @@ function Slider({
         step="any"
         value={value}
         style={{ '--fill': `${fill}%` } as CSSProperties}
-        onChange={(e) => onChange(toInkStep(Number(e.target.value)))}
+        onChange={(e) => onChange(Math.round(Number(e.target.value) / step) * step)}
       />
     </label>
   )

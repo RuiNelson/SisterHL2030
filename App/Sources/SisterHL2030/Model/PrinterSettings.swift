@@ -18,6 +18,8 @@ struct PrinterSettings: Codable, Equatable, Sendable {
     var inkMidPoint: Double
     /// The ink level for 100 % darkness, in percent to a tenth: above 0 and up to 100. No darkness always gets no ink.
     var inkSaturationPoint: Double
+    /// The halftone cell, the dot radius in printer dots, for a style that takes one: see ``Dithering/cells``.
+    var halftoneCell: Int
 
     /// What a printer nobody has adjusted prints with: the driver's own defaults.
     static let defaults = PrinterSettings(
@@ -26,7 +28,8 @@ struct PrinterSettings: Codable, Equatable, Sendable {
         tonerSaveNormal: true,
         tonerSaveFine: false,
         inkMidPoint: 50,
-        inkSaturationPoint: 100
+        inkSaturationPoint: 100,
+        halftoneCell: 4
     )
 
     /// The printer's attributes that hold the settings, for Get-Printer-Attributes. `print-style-supported` comes along:
@@ -39,6 +42,7 @@ struct PrinterSettings: Codable, Equatable, Sendable {
         "toner-save-fine-default",
         "ink-mid-point-default",
         "ink-saturation-point-default",
+        "halftone-cell-default",
     ]
 
     /// The styles the driver offers, in its order, from a Get-Printer-Attributes response.
@@ -71,6 +75,7 @@ struct PrinterSettings: Codable, Equatable, Sendable {
             attribute("toner-save-fine-default", .boolean(tonerSaveFine)),
             attribute("ink-mid-point-default", .integer(Self.tenths(inkMidPoint))),
             attribute("ink-saturation-point-default", .integer(Self.tenths(inkSaturationPoint))),
+            attribute("halftone-cell-default", .integer(Int32(halftoneCell))),
         ]
     }
 
@@ -81,7 +86,8 @@ struct PrinterSettings: Codable, Equatable, Sendable {
         tonerSaveNormal: Bool,
         tonerSaveFine: Bool,
         inkMidPoint: Double,
-        inkSaturationPoint: Double
+        inkSaturationPoint: Double,
+        halftoneCell: Int
     ) {
         self.style = style
         self.tonerSaveDraft = tonerSaveDraft
@@ -89,6 +95,7 @@ struct PrinterSettings: Codable, Equatable, Sendable {
         self.tonerSaveFine = tonerSaveFine
         self.inkMidPoint = inkMidPoint
         self.inkSaturationPoint = inkSaturationPoint
+        self.halftoneCell = halftoneCell
     }
 
     /// Reads the settings from a Get-Printer-Attributes response.
@@ -115,5 +122,10 @@ struct PrinterSettings: Codable, Equatable, Sendable {
         tonerSaveFine = boolean("toner-save-fine-default", defaults.tonerSaveFine)
         inkMidPoint = percent("ink-mid-point-default", defaults.inkMidPoint)
         inkSaturationPoint = percent("ink-saturation-point-default", defaults.inkSaturationPoint)
+        if case let .integer(cell) = response.values("halftone-cell-default")?.first {
+            halftoneCell = Int(cell)
+        } else {
+            halftoneCell = defaults.halftoneCell
+        }
     }
 }
