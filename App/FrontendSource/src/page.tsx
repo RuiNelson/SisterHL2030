@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import thumbDown from './assets/thumb-down.svg?raw'
 import thumbUp from './assets/thumb-up.svg?raw'
 import {
@@ -63,12 +63,20 @@ type Change = (part: Partial<PrinterSettings>) => void
 export function Page() {
   const view = useView(MainWindow, initial)
   const [section, setSection] = useState<Section>('status')
-  const [draft, setDraft] = useState<PrinterSettings | undefined>(view.settings)
-  // Whenever Swift reads the settings again, edit from what the printer has.
-  useEffect(() => setDraft(view.settings), [view.settings])
+  // The printer's settings, as one object for as long as what they say stays the same. Swift tells the whole view on
+  // every change, with new settings each time, even when only the activity or the message changed: "Saving the
+  // settings…" comes with the old ones, and editing from those would show the old values until the printer answered.
+  const savedJSON = JSON.stringify(view.settings)
+  const saved = useMemo<PrinterSettings | undefined>(
+    () => (savedJSON === undefined ? undefined : JSON.parse(savedJSON)),
+    [savedJSON],
+  )
+  const [draft, setDraft] = useState<PrinterSettings | undefined>(saved)
+  // Whenever the printer's settings change, edit from what it has.
+  useEffect(() => setDraft(saved), [saved])
 
   const busy = view.activity !== undefined
-  const changed = draft !== undefined && JSON.stringify(draft) !== JSON.stringify(view.settings)
+  const changed = draft !== undefined && JSON.stringify(draft) !== savedJSON
   const change: Change = (part) => draft && setDraft({ ...draft, ...part })
   const save = () => draft && connected && MainWindow.apply(draft)
   // The calibration page waits for the user to confirm it.
@@ -98,7 +106,7 @@ export function Page() {
           type="button"
           className="soho-btn soho-btn--quiet"
           disabled={busy || !changed}
-          onClick={() => setDraft(view.settings)}
+          onClick={() => setDraft(saved)}
         >
           Revert
         </button>
@@ -159,7 +167,7 @@ export function Page() {
             </>
           }
         >
-          <CalibrationSummary settings={draft} saved={view.settings} dithering={view.dithering} />
+          <CalibrationSummary settings={draft} saved={saved} dithering={view.dithering} />
         </Dialog>
       )}
       <Dialog
