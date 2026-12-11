@@ -9,15 +9,16 @@ import Testing
 /// The driver's encoder, linked into the app: its styles, their size settings, and the samples it draws.
 struct DitheringTests {
     @Test func listsTheDriversStylesWithTheirTitlesAndSizes() throws {
-        #expect(Dithering.styles.map(\.style) == ["pencil", "newspaper", "floyd-steinberg", "bayer"])
-        #expect(Dithering.styles.map(\.title) == ["Atkinson", "Halftone", "Floyd-Steinberg", "Bayer"])
+        #expect(Dithering.styles.map(\.style) == ["pencil", "newspaper", "floyd-steinberg", "bayer", "sunflower"])
+        #expect(Dithering.styles.map(\.title) == ["Atkinson", "Halftone", "Floyd-Steinberg", "Bayer", "Sunflower"])
         #expect(Dithering.size(of: "pencil") == nil)
         #expect(Dithering.size(of: "newspaper") == Dithering.Size(
             attribute: "halftone-cell",
             title: "Cell Size",
             values: [3, 4, 5, 6, 7],
             calibrated: 4,
-            descriptions: ["3 (141 lpi)", "4 (106 lpi)", "5 (85 lpi)", "6 (71 lpi)", "7 (61 lpi)"]
+            descriptions: ["3 (141 lpi)", "4 (106 lpi)", "5 (85 lpi)", "6 (71 lpi)", "7 (61 lpi)"],
+            recommended: nil
         ))
         let dot = try #require(Dithering.size(of: "floyd-steinberg"))
         #expect(dot.attribute == "floyd-steinberg-dot" && dot.title == "Dot Size")
@@ -27,6 +28,16 @@ struct DitheringTests {
         #expect(matrix.attribute == "bayer-matrix" && matrix.title == "Matrix Size")
         #expect(matrix.values == [2, 4, 8, 16] && matrix.calibrated == 8)
         #expect(matrix.descriptions[2] == "8 × 8 (65 levels)")
+        let seed = try #require(Dithering.size(of: "sunflower"))
+        #expect(seed.attribute == "sunflower-seed" && seed.title == "Seed Spacing")
+        #expect(seed.values == [4, 5, 6, 8, 10, 12] && seed.calibrated == 6)
+        // Sunflower is the default, and the one style marked as recommended, with its calibrated spacing.
+        #expect(Dithering.styles.filter(\.recommended).map(\.style) == ["sunflower"])
+        #expect(seed.recommended == 6 && Dithering.sizes.filter { $0.recommended != nil }.count == 1)
+        #expect(PrinterSettings.defaults.style == "sunflower")
+        #expect(seed.descriptions == [
+            "4 (150 lpi)", "5 (120 lpi)", "6 (100 lpi)", "8 (75 lpi)", "10 (60 lpi)", "12 (50 lpi)",
+        ])
         #expect(Dithering.title(of: "newspaper") == "Halftone")
         #expect(Dithering.title(of: "something-new") == "something-new")
     }

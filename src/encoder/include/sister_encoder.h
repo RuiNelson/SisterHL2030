@@ -35,6 +35,9 @@ typedef struct {
   size_t size_count;
   /// The calibrated size, the default; 0 without one.
   unsigned size;
+  /// Whether this is the driver's default style, the one it recommends: the
+  /// app marks it, and its calibrated size, with ⭑.
+  bool recommended;
 } sister_style;
 
 /// The number of print styles.

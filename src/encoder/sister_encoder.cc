@@ -21,17 +21,19 @@ size_t sister_style_count(void) { return sisterhl2030::kStyleCount; }
 
 sister_style sister_style_at(size_t index) {
   if (index >= sisterhl2030::kStyleCount) {
-    return sister_style{nullptr, nullptr, nullptr, nullptr, nullptr, 0, 0};
+    return sister_style{nullptr, nullptr, nullptr, nullptr,
+                        nullptr, 0,       0,       false};
   }
   const sisterhl2030::ScreenCalibration& screen = *sisterhl2030::kScreens[index];
   const sisterhl2030::SizeSetting* setting = screen.setting;
+  const bool recommended = &screen == &sisterhl2030::kDefaultScreen;
   if (!setting) {
     return sister_style{screen.style, screen.title, nullptr, nullptr,
-                        nullptr,      0,            0};
+                        nullptr,      0,            0,       recommended};
   }
-  return sister_style{screen.style,      screen.title,   setting->attribute,
-                      setting->title,    setting->values, setting->count,
-                      setting->calibrated};
+  return sister_style{screen.style,        screen.title,   setting->attribute,
+                      setting->title,      setting->values, setting->count,
+                      setting->calibrated, recommended};
 }
 
 int sister_describe_size(const char* style, unsigned size, char* out,

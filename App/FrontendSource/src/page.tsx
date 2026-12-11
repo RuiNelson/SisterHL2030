@@ -27,17 +27,26 @@ function describe(dithering: readonly DitheringStyle[], style: string): Ditherin
     dithering.find((entry) => entry.style === style) ?? {
       style,
       title: style.charAt(0).toUpperCase() + style.slice(1),
+      recommended: false,
     }
   )
 }
+
+/** The star that marks what the driver recommends: its default style, and that style's calibrated size. */
+const recommendedMark = '\u2b51'
+
+/** A style's name as the page shows it, starred if the driver recommends it: "Sunflower ⭑". */
+const titleOf = (style: DitheringStyle) => (style.recommended ? `${style.title} ${recommendedMark}` : style.title)
 
 /** The size a style dithers at in `settings`, or 0 for a style without a size setting. */
 const sizeOf = (style: DitheringStyle, settings: PrinterSettings) =>
   style.size ? (settings.sizes[style.size.attribute] ?? style.size.calibrated) : 0
 
-/** A size in a few words, as the encoder puts it: "4 (106 lpi)". */
-const describeSize = (size: DitheringSize, value: number) =>
-  size.descriptions[size.values.indexOf(value)] ?? String(value)
+/** A size in a few words, as the encoder puts it, starred if the driver recommends it: "6 (100 lpi) ⭑". */
+const describeSize = (size: DitheringSize, value: number) => {
+  const text = size.descriptions[size.values.indexOf(value)] ?? String(value)
+  return value === size.recommended ? `${text} ${recommendedMark}` : text
+}
 
 /**
  * The samples drawn so far, by style and size: going back to a size, or to a style, shows it at once. Swift draws
@@ -260,7 +269,7 @@ function CalibrationSummary({
       </p>
       <dl className="facts">
         <dt>Algorithm</dt>
-        <dd>{style.title}</dd>
+        <dd>{titleOf(style)}</dd>
         {style.size && (
           <>
             <dt>{style.size.title}</dt>
@@ -441,7 +450,7 @@ function Style({ view, settings, change }: { view: MainWindowView; settings: Pri
                 checked={settings.style === option.style}
                 onChange={() => change({ style: option.style })}
               />
-              <span className="soho-choice__title">{option.title}</span>
+              <span className="soho-choice__title">{titleOf(option)}</span>
             </label>
           ))}
         </fieldset>
@@ -473,6 +482,7 @@ function Style({ view, settings, change }: { view: MainWindowView; settings: Pri
             <Ruler
               label={size.title}
               values={size.values}
+              recommended={size.recommended}
               value={sizeOf(chosen, settings)}
               format={(value) => describeSize(size, value)}
               onChange={(value) => change({ sizes: { ...settings.sizes, [size.attribute]: value } })}
@@ -644,6 +654,7 @@ const rulerDivisions = 10
 function Ruler({
   label,
   values,
+  recommended,
   value,
   onChange,
   format,
@@ -651,6 +662,8 @@ function Ruler({
   label: string
   /** The sizes, ascending. */
   values: readonly number[]
+  /** The size the driver recommends, starred under its mark, if there is one. */
+  recommended?: number
   value: number
   onChange: (value: number) => void
   format: (value: number) => string
@@ -691,6 +704,7 @@ function Ruler({
           {values.map((n, i) => (
             <span key={n} className={`ruler__number${i === index ? ' is-current' : ''}`} style={at(i)}>
               {n}
+              {n === recommended && <span className="ruler__star">{recommendedMark}</span>}
             </span>
           ))}
         </span>

@@ -18,7 +18,7 @@ struct CalibrationPageTests {
             tonerSaveFine: false,
             inkMidPoint: 35.5,
             inkSaturationPoint: 85,
-            sizes: ["halftone-cell": 6, "floyd-steinberg-dot": 2, "bayer-matrix": 4]
+            sizes: ["halftone-cell": 6, "floyd-steinberg-dot": 2, "bayer-matrix": 4, "sunflower-seed": 8]
         ),
         driverVersion: "1.1.1+0123456789ab",
         date: Date(timeIntervalSince1970: 1_800_000_000)
@@ -113,7 +113,7 @@ struct CalibrationPageTests {
         #expect(values["ink-saturation-point"] == [.integer(1000)])
         // Only the chosen style's size goes with the job.
         #expect(values["halftone-cell"] == [.integer(6)])
-        #expect(values["floyd-steinberg-dot"] == nil && values["bayer-matrix"] == nil)
+        #expect(values["floyd-steinberg-dot"] == nil && values["bayer-matrix"] == nil && values["sunflower-seed"] == nil)
         var bayer = Self.page.settings
         bayer.style = "bayer"
         let bayerValues = Dictionary(uniqueKeysWithValues: CalibrationPage.jobAttributes(bayer).map { (

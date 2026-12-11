@@ -1,8 +1,9 @@
 #!/bin/bash
 # Root helper. Invoked by "Install Sister HL2030.sh".
 # Usage: _privileged-install.sh ROOT QUEUE USB_URI [STYLE]
-# STYLE is the print-style to store as the printer's default, pencil or
-# newspaper; "-" or absent leaves whatever the printer already has.
+# STYLE is the print-style to store as the printer's default, such as
+# sunflower, pencil or newspaper; "-" or absent leaves whatever the printer
+# already has (Sunflower for a new one).
 export PATH="/usr/sbin:/usr/bin:/bin:/sbin"
 
 ROOT="${1:-}"

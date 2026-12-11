@@ -4,7 +4,7 @@ A Mac app that changes the SisterHL2030 driver's settings. It is a [SwiftDuet](h
 
 It never asks for an administrator. `InstallSisterDrivers.pkg` installs the driver and puts the app in `/Applications`, and `UninstallSisterDrivers.pkg` removes both; the app only looks at the driver and talks to it. The settings go to the printer application over IPP, on `127.0.0.1:8631`, as its own web page there does, and it accepts them from any user of the Mac. It keeps them as the defaults of its vendor attributes and reads them at the start of every job, so the next page printed uses them:
 
-- the dithering, Atkinson, Halftone (AM45), Floyd-Steinberg or Bayer, and the size of the chosen one: Halftone's cell, 3 to 7, Floyd-Steinberg's dot, 1 to 3, or Bayer's matrix, 2 × 2 to 16 × 16;
+- the dithering, Atkinson, Halftone (AM45), Floyd-Steinberg, Bayer or Sunflower, and the size of the chosen one: Halftone's cell, 3 to 7, Floyd-Steinberg's dot, 1 to 3, Bayer's matrix, 2 × 2 to 16 × 16, or Sunflower's seed spacing, 4 to 12. The driver's default, Sunflower, is the one it recommends, and the app marks it and its spacing of 6 with ⭑, as the encoder says;
 - in which quality modes, Draft, Normal and Fine, the printer saves toner (PJL `ECONOMODE`);
 - the ink levels: no darkness gets no ink, and the user chooses the ink level for mid darkness (the mid point) and for full darkness (the saturation point), in half percents; the driver keeps tenths of a percent. Moving the saturation point keeps the mid point in proportion: at 50 % of a 100 % saturation point, a saturation point of 80 % takes it to 40 %.
 

@@ -95,6 +95,7 @@ struct IPPTests {
         settings.inkSaturationPoint = 90
         settings.sizes["halftone-cell"] = 6
         settings.sizes["bayer-matrix"] = 2
+        settings.sizes["sunflower-seed"] = 10
         let echoed = IPPMessage(code: 0, requestID: 1, attributes: settings.attributes)
         #expect(try PrinterSettings(response: IPPMessage.decode(echoed.encoded())) == settings)
         #expect(Set(settings.attributes.map(\.name)) == Set(PrinterSettings.attributeNames)

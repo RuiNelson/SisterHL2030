@@ -3,8 +3,9 @@
 
 No hardware. Starts a throwaway sister-printer-app, submits test_fixtures/flag.png
 at draft/normal/high, and checks the PJL envelope plus that the page was
-dithered (mixed bytes). Then checks print-style: Pencil by default, Newspaper
-per job and as a stored default, and that default surviving a restart; each
+dithered (mixed bytes). Then checks print-style: Sunflower by default, Pencil
+and Newspaper per job, Newspaper as a stored default, and that default
+surviving a restart; each
 style's size setting; and the other settings: toner saving per mode, and the
 user's ink curve.
 Exit non-zero on failure.
@@ -221,7 +222,8 @@ def check_print_style(work, ipp_port, env, procs, normal_job):
     """print-style picks the screen per job, and its default is persistent.
 
     `normal_job` is the Normal-quality page printed earlier with nothing set,
-    i.e. Pencil style. Restarts the server, so the caller's `procs` is updated.
+    i.e. Sunflower at its calibrated spacing. Restarts the server, so the
+    caller's `procs` is updated.
     """
     failures = 0
     current = work / "current.prn"
@@ -230,14 +232,26 @@ def check_print_style(work, ipp_port, env, procs, normal_job):
     # ignores -d.
     uri = f"ipp://127.0.0.1:{ipp_port}/ipp/print/preview"
 
-    # Nothing chosen yet: the printer default is Pencil, and the earlier jobs
-    # said so.
-    if not style_logged(log, 0, "pencil", "printer default", "Atkinson"):
-        print("FAIL: style: the default jobs did not print Pencil style",
+    # Nothing chosen yet: the printer default is Sunflower, and the earlier
+    # jobs said so.
+    if not style_logged(log, 0, "sunflower", "printer default", "Sunflower"):
+        print("FAIL: style: the default jobs did not print with Sunflower",
               file=sys.stderr)
         failures += 1
 
-    # A job can ask for the other style itself.
+    # A job can ask for another style itself: Pencil, what every release
+    # before print-style printed with, and Newspaper.
+    mark = log.stat().st_size
+    pencil_job = submit_capture(ipp_port, current,
+                                ("print-quality=4", "print-style=pencil"))
+    if not style_logged(log, mark, "pencil", "job", "Atkinson"):
+        print("FAIL: style: print-style=pencil on the job did not reach the "
+              "driver", file=sys.stderr)
+        failures += 1
+    if not pencil_job or pencil_job == normal_job:
+        print("FAIL: style: Pencil and Sunflower produced the same bytes",
+              file=sys.stderr)
+        failures += 1
     mark = log.stat().st_size
     newspaper_job = submit_capture(ipp_port, current,
                                    ("print-quality=4", "print-style=newspaper"))
@@ -248,9 +262,9 @@ def check_print_style(work, ipp_port, env, procs, normal_job):
         print("FAIL: style: print-style=newspaper on the job did not reach "
               "the driver", file=sys.stderr)
         failures += 1
-    if newspaper_job == normal_job:
-        print("FAIL: style: Newspaper and Pencil produced the same bytes",
-              file=sys.stderr)
+    if newspaper_job in (normal_job, pencil_job):
+        print("FAIL: style: Newspaper and another style produced the same "
+              "bytes", file=sys.stderr)
         failures += 1
 
     # Store it as the printer default, the way the installer migrates an old
@@ -315,13 +329,16 @@ def check_print_style(work, ipp_port, env, procs, normal_job):
         failures += 1
 
     # The other styles, each with its own size setting: asked for by the job,
-    # they print their own pattern; their calibrated size changes nothing,
-    # another size is another pattern, and a size they don't have becomes the
-    # nearest one they do.
+    # they print their own pattern (Sunflower's, at its calibrated spacing,
+    # is the default's); their calibrated size changes nothing, another size
+    # is another pattern, and a size they don't have becomes the nearest one
+    # they do.
     for style, screen, attribute, label, calibrated, other, nearest in (
             ("floyd-steinberg", "Floyd-Steinberg", "floyd-steinberg-dot",
              "Floyd-Steinberg dot", 1, 2, 3),
-            ("bayer", "Bayer", "bayer-matrix", "Bayer matrix", 8, 4, 16)):
+            ("bayer", "Bayer", "bayer-matrix", "Bayer matrix", 8, 4, 16),
+            ("sunflower", "Sunflower", "sunflower-seed",
+             "Sunflower seed spacing", 6, 10, 12)):
         mark = log.stat().st_size
         asked = ("print-quality=4", f"print-style={style}")
         plain = submit_capture(ipp_port, current, asked)
@@ -337,7 +354,14 @@ def check_print_style(work, ipp_port, env, procs, normal_job):
             print(f"FAIL: {style}: print-style={style} did not reach the driver",
                   file=sys.stderr)
             failures += 1
-        if plain in (normal_job, newspaper_job):
+        others = [pencil_job, newspaper_job]
+        if style != "sunflower":
+            others.append(normal_job)
+        elif plain != normal_job:
+            print("FAIL: sunflower: did not print the default's bytes",
+                  file=sys.stderr)
+            failures += 1
+        if plain in others:
             print(f"FAIL: {style}: printed the same bytes as another style",
                   file=sys.stderr)
             failures += 1
@@ -355,9 +379,11 @@ def check_print_style(work, ipp_port, env, procs, normal_job):
             failures += 1
 
     if failures == 0:
-        print("ok style: pencil by default, newspaper per job, as a stored "
+        print("ok style: sunflower by default, pencil and newspaper per job, "
+              "newspaper as a stored "
               "default, and after a restart; halftone cells 4, 6 and a "
-              "clamped 99; Floyd-Steinberg dots and Bayer matrices")
+              "clamped 99; Floyd-Steinberg dots, Bayer matrices and "
+              "Sunflower seed spacings")
     return failures
 
 
@@ -538,7 +564,7 @@ def main():
             widths[name] = width
             if mixed < 20.0:
                 print(
-                    f"FAIL: {name}: mixed bytes {mixed:.1f}% (Atkinson missing?)",
+                    f"FAIL: {name}: mixed bytes {mixed:.1f}% (not dithered?)",
                     file=sys.stderr,
                 )
                 case_fail += 1

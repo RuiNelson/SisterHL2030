@@ -19,6 +19,10 @@
 //
 // Bayer (1973) is an ordered dither: a recursive threshold matrix,
 // M(2n) = [4M, 4M+2; 4M+3, 4M+1] from M(1) = [0].
+//
+// Sunflower is this driver's own: round clustered dots grown from the seeds of
+// Vogel's (1979) sunflower head, seed n at radius c * sqrt(n + 1/2) and angle
+// n * 137.5°, each pixel's threshold its distance to the nearest seed.
 
 #include "encoder/halftone.h"
 
@@ -347,6 +351,9 @@ void dither_algorithm(Algorithm algorithm, unsigned size, uint8_t* toner,
     case Algorithm::kBayer:
       bayer(toner, width, height, size);
       return;
+    case Algorithm::kSunflower:
+      sunflower(toner, width, height, size);
+      return;
     case Algorithm::kAtkinson:
       break;
   }
@@ -359,17 +366,22 @@ float boundary_density(const DotTransfer& dt, float c) {
   c = std::clamp(c, 0.0f, 1.0f);
   const float w = std::max(dt.pixel_w_um, 1e-6f);
   const float h = std::max(dt.pixel_h_um, 1e-6f);
-  if (dt.algorithm == Algorithm::kAm45) {
-    // One round dot per screen cell. A cell of radius k holds 2*k*k pixels
-    // (halftone.h, ClusteredDotScreen), so at coverage c the dot covers
-    // n = 2*k*k*c of them; as a disc that is a perimeter of 2*sqrt(pi*n)
-    // pixels, and there is one such dot per 2*k*k pixels of paper. Beyond
-    // half coverage the dots have merged and it is the white holes that
-    // shrink, so the density is symmetric about c = 0.5.
+  if (dt.algorithm == Algorithm::kAm45 ||
+      dt.algorithm == Algorithm::kSunflower) {
+    // One round dot per screen cell of `a` pixels: AM45's cell of radius k
+    // holds 2*k*k (ClusteredDotScreen), and Sunflower's seeds each have the
+    // area of a hexagonal cell at their spacing s, sqrt(3)/2 * s*s. At
+    // coverage c the dot covers a*c pixels; as a disc that is a perimeter of
+    // 2*sqrt(pi*a*c) pixels, and there is one such dot per a pixels of paper.
+    // Beyond half coverage the dots have merged and it is the white holes
+    // that shrink, so the density is symmetric about c = 0.5.
     const float k = static_cast<float>(std::max(1u, dt.size));
+    const float a = dt.algorithm == Algorithm::kAm45
+                        ? 2.0f * k * k
+                        : 0.5f * std::sqrt(3.0f) * k * k;
     const float p = std::sqrt(w * h);
     const float cc = std::min(c, 1.0f - c);
-    return std::sqrt(2.0f * 3.14159265f * cc) / (k * p);
+    return 2.0f * std::sqrt(3.14159265f * cc / a) / p;
   }
   // Dispersed screen: single-pixel dots at density c/(w*h), each with two
   // edges of length h and two of length w, and a given edge is a real
@@ -590,6 +602,13 @@ int describe_dot(unsigned size, char* out, size_t capacity) {
                        600 / std::max(1u, size));
 }
 
+int describe_seed_spacing(unsigned size, char* out, size_t capacity) {
+  // Neighbouring dots are `size` pixels apart, which is how AM45's ruling
+  // counts too: its dots are the cell's diagonal apart.
+  const long lpi = std::lround(600.0 / std::max(1u, size));
+  return std::snprintf(out, capacity, "%u (%ld lpi)", size, lpi);
+}
+
 unsigned nearest_size(const SizeSetting& setting, unsigned size) {
   unsigned best = setting.values[0];
   for (unsigned i = 1; i < setting.count; ++i) {
@@ -785,6 +804,207 @@ void floyd_steinberg(uint8_t* toner, unsigned width, unsigned height,
       }
     }
   }
+}
+
+namespace {
+
+// Seed positions are kept in sixteenths of a pixel, relative to the corner of
+// their bucket, so each fits a byte for buckets of up to 16 pixels.
+constexpr unsigned kSeedSubpixel = 16;
+constexpr unsigned kSunflowerSpacingMin = 2;
+constexpr unsigned kSunflowerSpacingMax = 256 / kSeedSubpixel;
+
+// The turn from one seed of a sunflower head to the next, pi * (3 - sqrt(5)).
+constexpr double kGoldenAngle = 2.39996322972865332;
+
+// One 32-bit value in a byte buffer from make_page_buffer: the bucket index
+// below is page-sized, and only a page buffer gives its memory back.
+uint32_t load_u32(const std::vector<uint8_t>& buf, size_t i) {
+  uint32_t v;
+  std::memcpy(&v, buf.data() + i * 4, 4);
+  return v;
+}
+
+void store_u32(std::vector<uint8_t>& buf, size_t i, uint32_t v) {
+  std::memcpy(buf.data() + i * 4, &v, 4);
+}
+
+// Calls visit(x, y, d2) for every pixel of a width x height page, with d2 the
+// squared distance from the pixel's centre to the nearest seed of a Vogel
+// spiral centred on the page with `spacing` pixels between neighbours, in
+// 1/256ths of a square pixel.
+//
+// The seeds are sorted into square buckets `spacing` pixels on a side, over
+// the page and one bucket beyond each edge, so the nearest seed to any pixel
+// is in its own bucket or one of the eight around it: no point is further
+// than about 0.6 spacing from a seed. Two passes over the spiral, one to
+// count each bucket's seeds and one to place them, so nothing but the index
+// and the seeds themselves is ever held: two bytes a seed and four a bucket,
+// about a sixth of a byte per pixel at the calibrated spacing.
+template <typename Visit>
+void for_each_seed_distance(unsigned width, unsigned height, unsigned spacing,
+                            Visit&& visit) {
+  const unsigned b = spacing;
+  const unsigned q = kSeedSubpixel * b;  // a bucket's side, in 1/16 pixel
+  const unsigned cols = (width + 2 * b + b - 1) / b;
+  const unsigned rows = (height + 2 * b + b - 1) / b;
+  const size_t buckets = static_cast<size_t>(cols) * rows;
+
+  // Every seed gets the area of a hexagonal cell at this spacing,
+  // sqrt(3)/2 * spacing^2, and Vogel's model gives each pi * c^2.
+  const double c = spacing * std::sqrt(std::sqrt(3.0) / (2.0 * 3.14159265358979));
+  const double cx = width / 2.0 + b;  // the centre, from the grid's corner
+  const double cy = height / 2.0 + b;
+  const double reach = std::hypot(cx, cy);  // to the grid's furthest corner
+  const size_t seeds = static_cast<size_t>(std::ceil(reach * reach / (c * c)));
+
+  // Seed n's bucket and its place in it, or false if it is off the grid.
+  auto locate = [&](size_t n, size_t* bucket, uint8_t* rx, uint8_t* ry) {
+    const double r = c * std::sqrt(static_cast<double>(n) + 0.5);
+    const double angle = static_cast<double>(n) * kGoldenAngle;
+    const double sx = (cx + r * std::cos(angle)) * kSeedSubpixel;
+    const double sy = (cy + r * std::sin(angle)) * kSeedSubpixel;
+    if (sx < 0.0 || sy < 0.0) return false;
+    const auto qx = static_cast<size_t>(sx);
+    const auto qy = static_cast<size_t>(sy);
+    const size_t col = qx / q;
+    const size_t row = qy / q;
+    if (col >= cols || row >= rows) return false;
+    *bucket = row * cols + col;
+    *rx = static_cast<uint8_t>(qx - col * q);
+    *ry = static_cast<uint8_t>(qy - row * q);
+    return true;
+  };
+
+  // Count, then turn the counts into each bucket's end, then place every seed
+  // just below its bucket's end, which leaves each end at its bucket's start.
+  std::vector<uint8_t> index = make_page_buffer((buckets + 1) * 4);
+  size_t bucket = 0;
+  uint8_t rx = 0;
+  uint8_t ry = 0;
+  for (size_t n = 0; n < seeds; ++n) {
+    if (locate(n, &bucket, &rx, &ry)) {
+      store_u32(index, bucket, load_u32(index, bucket) + 1);
+    }
+  }
+  uint32_t total = 0;
+  for (size_t i = 0; i < buckets; ++i) {
+    total += load_u32(index, i);
+    store_u32(index, i, total);
+  }
+  store_u32(index, buckets, total);
+  std::vector<uint8_t> placed = make_page_buffer(static_cast<size_t>(total) * 2);
+  for (size_t n = 0; n < seeds; ++n) {
+    if (locate(n, &bucket, &rx, &ry)) {
+      const uint32_t at = load_u32(index, bucket) - 1;
+      store_u32(index, bucket, at);
+      placed[static_cast<size_t>(at) * 2] = rx;
+      placed[static_cast<size_t>(at) * 2 + 1] = ry;
+    }
+  }
+
+  // Bucket by bucket: gather the seeds of it and its eight neighbours, from
+  // its own corner, then find the nearest for each of its pixels.
+  constexpr size_t kMaxNear = 64;
+  int16_t near_x[kMaxNear];
+  int16_t near_y[kMaxNear];
+  const int side = static_cast<int>(q);
+  for (unsigned row = 1; row + 1 < rows; ++row) {
+    const unsigned y0 = (row - 1) * b;  // the page rows in this bucket row
+    if (y0 >= height) break;
+    const unsigned y1 = std::min(height, y0 + b);
+    for (unsigned col = 1; col + 1 < cols; ++col) {
+      const unsigned x0 = (col - 1) * b;
+      if (x0 >= width) break;
+      const unsigned x1 = std::min(width, x0 + b);
+      size_t found = 0;
+      for (int dr = -1; dr <= 1; ++dr) {
+        const size_t first = static_cast<size_t>(row + dr) * cols + col - 1;
+        const uint32_t start = load_u32(index, first);
+        uint32_t ends[3] = {load_u32(index, first + 1), load_u32(index, first + 2),
+                            load_u32(index, first + 3)};
+        uint32_t at = start;
+        for (int dc = -1; dc <= 1; ++dc) {
+          for (; at < ends[dc + 1] && found < kMaxNear; ++at) {
+            near_x[found] = static_cast<int16_t>(
+                placed[static_cast<size_t>(at) * 2] + dc * side);
+            near_y[found] = static_cast<int16_t>(
+                placed[static_cast<size_t>(at) * 2 + 1] + dr * side);
+            ++found;
+          }
+          at = ends[dc + 1];
+        }
+      }
+      for (unsigned y = y0; y < y1; ++y) {
+        const int py = static_cast<int>((y - y0) * kSeedSubpixel + kSeedSubpixel / 2);
+        for (unsigned x = x0; x < x1; ++x) {
+          const int px =
+              static_cast<int>((x - x0) * kSeedSubpixel + kSeedSubpixel / 2);
+          uint32_t best = UINT32_MAX;
+          for (size_t i = 0; i < found; ++i) {
+            const int dx = near_x[i] - px;
+            const int dy = near_y[i] - py;
+            best = std::min(best, static_cast<uint32_t>(dx * dx + dy * dy));
+          }
+          visit(x, y, best);
+        }
+      }
+    }
+  }
+  release_page_buffer(placed);
+  release_page_buffer(index);
+}
+
+// The threshold for each squared seed distance at `spacing`: the share of a
+// spiral's pixels nearer their seed than that, so a flat field of level v
+// blackens v/255 of them. Measured on a spiral of 48 x 48 spacings, leaving
+// out its first few rings, whose seeds are too few to sit like the rest; past
+// the furthest any pixel there was, the threshold stays at 254, so a solid
+// still blackens everything.
+const std::vector<uint8_t>& sunflower_thresholds(unsigned spacing) {
+  static thread_local std::map<unsigned, std::vector<uint8_t>> cache;
+  const auto it = cache.find(spacing);
+  if (it != cache.end()) return it->second;
+
+  const size_t span = static_cast<size_t>(kSeedSubpixel) * kSeedSubpixel *
+                          spacing * spacing + 1;  // up to a spacing away
+  std::vector<uint32_t> count(span, 0);
+  const unsigned side = 48 * spacing;
+  const double middle = side / 2.0;
+  const double inner = 4.0 * spacing;
+  uint64_t total = 0;
+  for_each_seed_distance(side, side, spacing,
+                         [&](unsigned x, unsigned y, uint32_t d2) {
+                           const double dx = x + 0.5 - middle;
+                           const double dy = y + 0.5 - middle;
+                           if (dx * dx + dy * dy < inner * inner) return;
+                           ++count[std::min<size_t>(d2, span - 1)];
+                           ++total;
+                         });
+  std::vector<uint8_t> threshold(span);
+  uint64_t nearer = 0;
+  for (size_t i = 0; i < span; ++i) {
+    threshold[i] = static_cast<uint8_t>(std::min<uint64_t>(254, 255 * nearer / total));
+    nearer += count[i];
+  }
+  return cache.emplace(spacing, std::move(threshold)).first->second;
+}
+
+}  // namespace
+
+void sunflower(uint8_t* toner, unsigned width, unsigned height,
+               unsigned spacing) {
+  if (width == 0 || height == 0) {
+    return;
+  }
+  spacing = std::clamp(spacing, kSunflowerSpacingMin, kSunflowerSpacingMax);
+  const std::vector<uint8_t>& threshold = sunflower_thresholds(spacing);
+  const size_t last = threshold.size() - 1;
+  for_each_seed_distance(width, height, spacing,
+                         [&](unsigned x, unsigned y, uint32_t d2) {
+                           uint8_t& v = toner[static_cast<size_t>(y) * width + x];
+                           v = v > threshold[std::min<size_t>(d2, last)] ? 255 : 0;
+                         });
 }
 
 void bayer(uint8_t* toner, unsigned width, unsigned height, unsigned matrix) {

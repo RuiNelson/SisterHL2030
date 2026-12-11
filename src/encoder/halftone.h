@@ -3,7 +3,8 @@
 //
 // Colour → toner, engine darkness model, and the halftone screens
 // (Atkinson and Floyd-Steinberg error diffusion, AM45 clustered-dot and Bayer
-// ordered dither). Public constants are
+// ordered dither, and Sunflower, clustered dots on a spiral). Public
+// constants are
 // the calibrated numbers; change them with the calibration sheet, not by
 // adding per-mode fudge factors.
 
@@ -62,6 +63,32 @@ void floyd_steinberg(uint8_t* toner, unsigned width, unsigned height,
 // levels; a larger one has more levels and a coarser cross-hatch.
 void bayer(uint8_t* toner, unsigned width, unsigned height,
            unsigned matrix = 8);
+
+// Sunflower: this driver's own screen. Round dots, clustered like AM45's, but
+// seeded where a sunflower puts its seeds rather than on a grid: seed n sits
+// at angle n times the golden angle (pi * (3 - sqrt(5)), about 137.5°) and
+// radius c * sqrt(n + 1/2) from the middle of the page, Vogel's 1979 model of
+// the flower head. Every seed gets the same area, so the dots are as evenly
+// spread as a hexagonal screen's, but the rows they fall in are spirals, a
+// Fibonacci number of them winding each way, and the angle they run at turns
+// all the way round the page. A regular screen has one angle everywhere for a
+// pattern in the image to beat against; this one never keeps one for long.
+//
+// Each pixel's threshold is its distance to the nearest seed, so a dot grows
+// as a disc until it meets its neighbours, and the last paper to go is the
+// point furthest from every seed, a small hole between three dots. Distances
+// become thresholds through their own distribution over the spiral, so a flat
+// field blackens the share of pixels it asks for, from the middle of the page
+// to its corners. And since no two seeds sit alike on the pixel grid,
+// neighbouring dots round each level differently: a patch 128 pixels square
+// has a distinct number of black pixels for nearly all 256 levels, where
+// AM45's calibrated cell has 33.
+//
+// `spacing` is the distance between neighbouring seeds in device pixels, 2 to
+// 16 (anything else is clamped): 6 is 100 lpi at 600 dpi and puts a dot on
+// as many pixels as AM45's calibrated cell does.
+void sunflower(uint8_t* toner, unsigned width, unsigned height,
+               unsigned spacing = 6);
 
 // Pack one 0/255 toner row to 1-bit MSB-first (1 = black).
 void pack_toner_row(const uint8_t* toner_row, unsigned width, uint8_t* packed);
@@ -139,7 +166,7 @@ void nn_upsample_2x_x(std::vector<uint8_t>& toner, unsigned& width,
 // `1200x600dpi`. So the halftone is computed at 1200x600 and each dithered row
 // is emitted twice to fill the doubled bitmap.
 // The dithering algorithms the encoder has, one per screen in kScreens below.
-enum class Algorithm { kAtkinson, kAm45, kFloydSteinberg, kBayer };
+enum class Algorithm { kAtkinson, kAm45, kFloydSteinberg, kBayer, kSunflower };
 
 struct DeviceGrid {
   int dpi_x = 600;  // samples per inch along the scan line
@@ -267,8 +294,8 @@ struct DotTransfer {
   float max_toner = 1.0f;
   Algorithm algorithm = Algorithm::kAtkinson;
   // The screen's size setting (see SizeSetting): AM45's dot radius, Floyd-
-  // Steinberg's dot side, Bayer's matrix side, in device pixels; 1 for a
-  // screen without one.
+  // Steinberg's dot side, Bayer's matrix side, Sunflower's seed spacing, in
+  // device pixels; 1 for a screen without one.
   unsigned size = 1;
   // Whether to invert the screen's own flat-field response as well as the
   // engine's erosion. Worth doing for a screen that clips its own tone scale
@@ -385,8 +412,8 @@ std::vector<uint8_t> compose_luts(const std::vector<uint8_t>& first,
 // Independent sets of numbers, deliberately, one per screen. The screens lay
 // ink down by different geometry and were calibrated by different means, so
 // re-measuring one must never move another: editing the Atkinson numbers
-// below cannot change a single bit of AM45, Floyd-Steinberg or Bayer output,
-// and the reverse.
+// below cannot change a single bit of AM45, Floyd-Steinberg, Bayer or
+// Sunflower output, and the reverse.
 
 // Atkinson (dispersed / FM): "Pencil style", `print-style=pencil`.
 //
@@ -486,10 +513,29 @@ constexpr unsigned kBayerMatrix = 8;  // 65 levels, an 8-pixel cross-hatch
 constexpr float kBayerMaxTonerDraftNormal = 1.0f;
 constexpr float kBayerMaxTonerFine = 1.0f;
 
+// Sunflower (clustered dots on a spiral): `print-style=sunflower`.
+//
+// Judged on paper, by eye, as AM45 was: of the five screens it printed best,
+// and it did so as it is. Its dots are round and clustered, as AM45's are,
+// and at the calibrated spacing there are as many of them to the inch, so
+// they have about as much edge for their area; it started from AM45's
+// calibration, which is no correction at all, and that is now a result of
+// its own: its transfer table is the identity. The screen is linear by
+// construction (see sunflower()), as AM45's is. Its own constants all the
+// same, so that neither screen can move the other; measure this one with the
+// sheet before changing them.
+constexpr float kSunflowerSuppressionUm = 0.0f;
+constexpr float kSunflowerDensity = 1.0f;
+constexpr bool kSunflowerLinearize = false;
+constexpr unsigned kSunflowerSpacing = 6;  // 100 lpi, AM45's dot density
+constexpr float kSunflowerMaxTonerDraftNormal = 1.0f;
+constexpr float kSunflowerMaxTonerFine = 1.0f;
+
 // A screen's size: the one setting of its own a person can choose, as a
 // vendor attribute of the printer application with its own name. Every size
 // is in device pixels -- AM45's dot radius, Floyd-Steinberg's dot side,
-// Bayer's matrix side -- and only the calibrated one was judged at all; the
+// Bayer's matrix side, Sunflower's seed spacing -- and only the calibrated one
+// was judged at all; the
 // others print with the same calibration, which the app's ink calibration
 // page, printed at the chosen size, is how a person corrects.
 struct SizeSetting {
@@ -507,6 +553,7 @@ struct SizeSetting {
 int describe_halftone_cell(unsigned size, char* out, size_t capacity);
 int describe_bayer_matrix(unsigned size, char* out, size_t capacity);
 int describe_dot(unsigned size, char* out, size_t capacity);
+int describe_seed_spacing(unsigned size, char* out, size_t capacity);
 
 // AM45's cell, `halftone-cell`: the dot radius, so at 600 dpi 3 is ~141 lpi
 // with 18 levels and 7 is ~61 lpi with 98 (see clustered_dot_45). Below 3
@@ -525,6 +572,12 @@ inline constexpr SizeSetting kFloydSteinbergDotSetting = {
 inline constexpr SizeSetting kBayerMatrixSetting = {
     "bayer-matrix", "Matrix Size", "Bayer matrix", {2, 4, 8, 16},
     4,              kBayerMatrix,  describe_bayer_matrix};
+// Sunflower's seed spacing, `sunflower-seed`: 4 is 150 lpi, 12 is 50. Below 4
+// a dot is too small to develop; at 8 and beyond the spirals show at reading
+// distance, which is the point of choosing them.
+inline constexpr SizeSetting kSunflowerSeedSetting = {
+    "sunflower-seed", "Seed Spacing", "Sunflower seed spacing",
+    {4, 5, 6, 8, 10, 12}, 6, kSunflowerSpacing, describe_seed_spacing};
 
 // The size of `setting` nearest to `size`, the smaller of two as near: the
 // web UI and `modify` can store any integer, and the nearest is what was
@@ -597,6 +650,18 @@ inline constexpr ScreenCalibration kBayerScreen = {
     "Bayer",
     "bayer",
     "Bayer"};
+inline constexpr ScreenCalibration kSunflowerScreen = {
+    Algorithm::kSunflower,
+    &kSunflowerSeedSetting,
+    kSunflowerSpacing,
+    kSunflowerSuppressionUm,
+    kSunflowerDensity,
+    kSunflowerLinearize,
+    kSunflowerMaxTonerDraftNormal,
+    kSunflowerMaxTonerFine,
+    "Sunflower",
+    "sunflower",
+    "Sunflower"};
 
 // Every screen a job can print with, in the order the printer application
 // advertises them -- and the order the app and the web UI list them in, so a
@@ -606,11 +671,17 @@ inline constexpr ScreenCalibration kBayerScreen = {
 // from the `print-style` attribute (the job's own, else the printer's
 // default), so one binary -- and one installer -- serves every style.
 inline constexpr const ScreenCalibration* kScreens[] = {
-    &kAtkinsonScreen, &kAm45Screen, &kFloydSteinbergScreen, &kBayerScreen};
+    &kAtkinsonScreen, &kAm45Screen, &kFloydSteinbergScreen, &kBayerScreen,
+    &kSunflowerScreen};
 
-// Pencil style: what every install printed with before the choice existed,
-// and what a printer with no stored preference still prints with.
-inline constexpr const ScreenCalibration& kDefaultScreen = kAtkinsonScreen;
+// Sunflower: the screen that printed best on paper, and so the one a printer
+// with no stored preference prints with, and the one the app and the web UI
+// mark as recommended (⭑), with its calibrated size. A printer keeps the
+// style stored in its state, so this decides only for printers created
+// after it, and for an install from before print-style existed that a
+// Newspaper-style package did not make (the installers keep that one on
+// Halftone).
+inline constexpr const ScreenCalibration& kDefaultScreen = kSunflowerScreen;
 
 // `screen` at the size of its setting nearest to `size`. A screen without a
 // size setting comes back unchanged.

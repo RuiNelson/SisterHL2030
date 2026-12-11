@@ -5,11 +5,11 @@
 #   UninstallSisterDrivers.pkg  - removes it
 #   UninstallBrotherDrivers.pkg - removes the official Intel Brother package
 #
-# There is one install package, not one per halftone style: both styles are
+# There is one install package, not one per halftone style: every style is
 # in every build, and the printer application picks one per job from its
-# print-style attribute (Pencil by default; Newspaper from the web UI's
-# Printing Defaults page). Its preinstall carries an earlier Newspaper-style
-# install over as that default.
+# print-style attribute (Sunflower by default; any other from the app or the
+# web UI's Printing Defaults page). Its preinstall carries an earlier
+# Newspaper-style install over as that default.
 #
 # Every binary is built once per architecture in its own tree under
 # distrib/build-<arch> and the thin results are joined with lipo, so one .pkg

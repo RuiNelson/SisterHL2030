@@ -48,8 +48,8 @@ export interface DriverState {
  */
 export interface PrinterSettings {
   /**
-   * The halftone style: one of the driver's `print-style-supported` keywords, such as `pencil` (Atkinson). The
-   * driver may gain more, so it's a keyword, not a closed list.
+   * The halftone style: one of the driver's `print-style-supported` keywords, such as `sunflower`. The driver may
+   * gain more, so it's a keyword, not a closed list.
    */
   readonly style: string
   /** Whether Draft sends the printer's own toner saving, PJL `ECONOMODE`. */
@@ -77,6 +77,8 @@ export interface DitheringStyle {
   readonly title: string
   /** Its size setting, or `nil` for a style without one. */
   readonly size?: DitheringSize
+  /** Whether this is the driver's default style, the one it recommends, marked ⭑. */
+  readonly recommended: boolean
 }
 
 /**
@@ -94,6 +96,11 @@ export interface DitheringSize {
   readonly calibrated: number
   /** Each of `values` in a few words, at 600 dpi, such as "4 (106 lpi)". */
   readonly descriptions: readonly string[]
+  /**
+   * The size the driver recommends, marked ⭑: the recommended style's calibrated size; `nil` for any other
+   * style.
+   */
+  readonly recommended?: number
 }
 
 /**

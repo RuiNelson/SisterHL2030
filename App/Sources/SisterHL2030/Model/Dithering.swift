@@ -25,6 +25,9 @@ enum Dithering {
         let calibrated: Int
         /// Each of `values` in a few words, at 600 dpi, such as "4 (106 lpi)".
         let descriptions: [String]
+        /// The size the driver recommends, marked ⭑: the recommended style's calibrated size; `nil` for any other
+        /// style.
+        let recommended: Int?
     }
 
     /// A print style as the encoder describes it.
@@ -35,6 +38,8 @@ enum Dithering {
         let title: String
         /// Its size setting, or `nil` for a style without one.
         let size: Size?
+        /// Whether this is the driver's default style, the one it recommends, marked ⭑.
+        let recommended: Bool
     }
 
     /// Every print style the encoder knows, in the driver's order.
@@ -49,10 +54,16 @@ enum Dithering {
                 title: String(cString: title),
                 values: values,
                 calibrated: Int(style.size),
-                descriptions: values.map { describe(style: keyword, size: $0) }
+                descriptions: values.map { describe(style: keyword, size: $0) },
+                recommended: style.recommended ? Int(style.size) : nil
             )
         }
-        return Style(style: keyword, title: String(cString: style.title), size: size)
+        return Style(style: keyword, title: String(cString: style.title), size: size, recommended: style.recommended)
+    }
+
+    /// The driver's default style, which it recommends.
+    static var recommended: Style? {
+        styles.first(where: \.recommended)
     }
 
     /// Every style's size setting, in the styles' order.

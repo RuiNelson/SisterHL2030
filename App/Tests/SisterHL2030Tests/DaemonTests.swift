@@ -19,7 +19,7 @@ struct DaemonTests {
             let client = Self.client(port: port, printer: "Brother_HL_2030")
             let read = try await client.getAttributes(PrinterSettings.attributeNames)
             #expect(PrinterSettings(response: read) == PrinterSettings.defaults)
-            #expect(PrinterSettings.styles(in: read) == ["pencil", "newspaper", "floyd-steinberg", "bayer"])
+            #expect(PrinterSettings.styles(in: read) == ["pencil", "newspaper", "floyd-steinberg", "bayer", "sunflower"])
 
             let wanted = PrinterSettings(
                 style: "newspaper",
@@ -28,7 +28,7 @@ struct DaemonTests {
                 tonerSaveFine: true,
                 inkMidPoint: 35.5,
                 inkSaturationPoint: 85,
-                sizes: ["halftone-cell": 6, "floyd-steinberg-dot": 2, "bayer-matrix": 16]
+                sizes: ["halftone-cell": 6, "floyd-steinberg-dot": 2, "bayer-matrix": 16, "sunflower-seed": 10]
             )
             _ = try await client.setAttributes(wanted.attributes)
             let stored = try await client.getAttributes(PrinterSettings.attributeNames)
@@ -79,7 +79,7 @@ struct DaemonTests {
                 tonerSaveFine: false,
                 inkMidPoint: 35.5,
                 inkSaturationPoint: 85,
-                sizes: ["halftone-cell": 6, "floyd-steinberg-dot": 1, "bayer-matrix": 8]
+                sizes: ["halftone-cell": 6, "floyd-steinberg-dot": 1, "bayer-matrix": 8, "sunflower-seed": 6]
             )
             let page = CalibrationPage(settings: draft, driverVersion: nil, date: Date())
             _ = try await client.printJob(

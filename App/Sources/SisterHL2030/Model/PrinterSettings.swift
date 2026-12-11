@@ -5,8 +5,8 @@
 /// Each is one of the printer application's vendor attributes, stored by PAPPL as `xxx-default` and read at the start
 /// of every job, so a change applies to the next page printed.
 struct PrinterSettings: Codable, Equatable, Sendable {
-    /// The halftone style: one of the driver's `print-style-supported` keywords, such as `pencil` (Atkinson). The
-    /// driver may gain more, so it's a keyword, not a closed list.
+    /// The halftone style: one of the driver's `print-style-supported` keywords, such as `sunflower`. The driver may
+    /// gain more, so it's a keyword, not a closed list.
     var style: String
     /// Whether Draft sends the printer's own toner saving, PJL `ECONOMODE`.
     var tonerSaveDraft: Bool
@@ -24,7 +24,7 @@ struct PrinterSettings: Codable, Equatable, Sendable {
 
     /// What a printer nobody has adjusted prints with: the driver's own defaults.
     static let defaults = PrinterSettings(
-        style: "pencil",
+        style: Dithering.recommended?.style ?? "sunflower",
         tonerSaveDraft: true,
         tonerSaveNormal: true,
         tonerSaveFine: false,

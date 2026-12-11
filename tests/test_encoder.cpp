@@ -377,6 +377,99 @@ int main() {
       expect(five == four, "a matrix of 5 is the matrix of 4");
     }
     {
+      // Sunflower: round dots on a Vogel spiral. Paper and solid stay as
+      // they are, a flat field blackens its level wherever it is on the page,
+      // the dots are clustered, and the seeds' different places on the pixel
+      // grid give nearly every level its own pixel count.
+      using sisterhl2030::sunflower;
+      const unsigned w = 600;
+      const unsigned h = 420;
+      auto black = [](const std::vector<uint8_t>& t) {
+        return static_cast<int>(
+            std::count_if(t.begin(), t.end(), [](uint8_t v) { return v >= 128; }));
+      };
+      std::vector<uint8_t> paper(w * h, 0);
+      std::vector<uint8_t> solid(w * h, 255);
+      sunflower(paper.data(), w, h);
+      sunflower(solid.data(), w, h);
+      expect(black(paper) == 0 && black(solid) == static_cast<int>(w * h),
+             "Sunflower leaves paper and solid alone");
+      bool levels = true;
+      bool corners = true;
+      for (unsigned spacing : {4u, 5u, 6u, 8u, 10u, 12u}) {
+        for (int level : {8, 64, 128, 191, 247}) {
+          std::vector<uint8_t> field(w * h, static_cast<uint8_t>(level));
+          sunflower(field.data(), w, h, spacing);
+          levels = levels &&
+                   std::abs(black(field) / static_cast<float>(w * h) - level / 255.0f) <
+                       0.01f;
+          // A corner, far from the spiral's middle, holds its level too.
+          int on = 0;
+          for (unsigned y = 0; y < 120; ++y) {
+            for (unsigned x = 0; x < 120; ++x) {
+              on += field[y * w + x] >= 128;
+            }
+          }
+          corners = corners &&
+                    std::abs(on / (120.0f * 120.0f) - level / 255.0f) < 0.02f;
+        }
+      }
+      expect(levels, "Sunflower keeps a flat field's level at every spacing");
+      expect(corners, "and keeps it in the page's corners as in its middle");
+
+      std::vector<uint8_t> light(w * h, 40);
+      sunflower(light.data(), w, h);
+      int lonely = 0;
+      for (unsigned y = 1; y + 1 < h; ++y) {
+        for (unsigned x = 1; x + 1 < w; ++x) {
+          if (light[y * w + x] < 128) continue;
+          lonely += light[y * w + x - 1] < 128 && light[y * w + x + 1] < 128 &&
+                    light[(y - 1) * w + x] < 128 && light[(y + 1) * w + x] < 128;
+        }
+      }
+      expect(lonely < black(light) / 20,
+             "its highlight dots are clusters, not lone pixels");
+
+      int distinct = 0;
+      int previous = -1;
+      bool stacked = true;
+      for (int level = 0; level < 256; ++level) {
+        std::vector<uint8_t> field(256 * 256, static_cast<uint8_t>(level));
+        sunflower(field.data(), 256, 256);
+        int on = 0;
+        for (unsigned y = 0; y < 128; ++y) {
+          for (unsigned x = 0; x < 128; ++x) {
+            on += field[y * 256 + x] >= 128;
+          }
+        }
+        stacked = stacked && on >= previous;
+        distinct += on != previous;
+        previous = on;
+      }
+      expect(stacked, "a darker level never blackens fewer pixels");
+      expect(distinct >= 240,
+             "128 pixels square of it tell nearly all 256 levels apart");
+
+      std::vector<uint8_t> grey(w * h, 100);
+      std::vector<uint8_t> again(w * h, 100);
+      sunflower(grey.data(), w, h, 7);
+      sunflower(again.data(), w, h, 7);
+      expect(grey == again, "the same page dithers the same every time");
+      std::vector<uint8_t> tiny(1 * 1, 200);
+      std::vector<uint8_t> narrow(3 * 40, 200);
+      sunflower(tiny.data(), 1, 1);
+      sunflower(narrow.data(), 3, 40);
+      expect(std::all_of(narrow.begin(), narrow.end(),
+                         [](uint8_t v) { return v == 0 || v == 255; }) &&
+                 (tiny[0] == 0 || tiny[0] == 255),
+             "a page a few pixels wide still dithers cleanly");
+      std::vector<uint8_t> wide(w * h, 90);
+      std::vector<uint8_t> widest(w * h, 90);
+      sunflower(wide.data(), w, h, 99);
+      sunflower(widest.data(), w, h, 16);
+      expect(wide == widest, "a spacing past 16 is 16");
+    }
+    {
       // Every screen's size setting: its calibrated size is one of its
       // sizes, a size is the nearest it has, and with_size leaves a screen
       // without one alone.
@@ -407,6 +500,11 @@ int main() {
                  nearest_size(sisterhl2030::kBayerMatrixSetting, 7) == 8 &&
                  nearest_size(sisterhl2030::kBayerMatrixSetting, 99) == 16,
              "a Bayer matrix is the nearest listed, the smaller of two as near");
+      expect(nearest_size(sisterhl2030::kSunflowerSeedSetting, 0) == 4 &&
+                 nearest_size(sisterhl2030::kSunflowerSeedSetting, 7) == 6 &&
+                 nearest_size(sisterhl2030::kSunflowerSeedSetting, 9) == 8 &&
+                 nearest_size(sisterhl2030::kSunflowerSeedSetting, 99) == 12,
+             "a seed spacing is the nearest listed, the smaller of two as near");
       char text[64];
       sisterhl2030::describe_halftone_cell(4, text, sizeof(text));
       expect(std::strcmp(text, "4 (106 lpi)") == 0, "a cell reads as its ruling");
@@ -415,6 +513,9 @@ int main() {
              "a matrix reads as its side and levels");
       sisterhl2030::describe_dot(2, text, sizeof(text));
       expect(std::strcmp(text, "2 (300 dpi)") == 0, "a dot reads as its resolution");
+      sisterhl2030::describe_seed_spacing(6, text, sizeof(text));
+      expect(std::strcmp(text, "6 (100 lpi)") == 0,
+             "a seed spacing reads as its ruling");
     }
     {
       // The device grid the halftone runs on. HQ1200 is the interesting one:
@@ -560,6 +661,16 @@ int main() {
       const DotTransfer fs600_dot2 =
           grid_transfer(600, 600, Algorithm::kFloydSteinberg, 2);
       const DotTransfer bayer600 = grid_transfer(600, 600, Algorithm::kBayer, 8);
+      // Sunflower's seeds 6 apart have the area of AM45's cell of 4 to within
+      // a few per cent, so as much edge; a closer spacing has more.
+      const DotTransfer sun600 = grid_transfer(600, 600, Algorithm::kSunflower, 6);
+      const DotTransfer sun600_4 =
+          grid_transfer(600, 600, Algorithm::kSunflower, 4);
+      expect(std::abs(contrast_gain(sun600) / contrast_gain(am600) - 1.0f) < 0.02f,
+             "Sunflower's calibrated dots have as much edge as AM45's");
+      expect(contrast_gain(sun600_4) > contrast_gain(sun600) &&
+                 contrast_gain(sun600) < contrast_gain(at600),
+             "closer seeds have more edge, and clustered dots less than pixels");
       expect(std::abs(contrast_gain(fs600) - contrast_gain(at600)) < 1e-6f &&
                  std::abs(contrast_gain(bayer600) - contrast_gain(at600)) < 1e-6f,
              "single-pixel dots suffer alike, whichever dither placed them");
@@ -634,6 +745,17 @@ int main() {
         }
         expect(fs_worst <= 6, "Floyd-Steinberg keeps a flat field's level, at any dot");
       }
+      for (unsigned spacing : {4u, 6u, 12u}) {
+        const std::vector<uint8_t>& sun =
+            screen_response(Algorithm::kSunflower, spacing);
+        int sun_worst = 0;
+        for (int i = 0; i < 256; ++i) {
+          sun_worst = std::max(
+              sun_worst, std::abs(static_cast<int>(sun[static_cast<size_t>(i)]) - i));
+        }
+        expect(sun_worst <= 4,
+               "Sunflower blackens what it was asked for, even at its middle");
+      }
       const std::vector<uint8_t>& by = screen_response(Algorithm::kBayer, 8);
       int by_worst = 0;
       for (int i = 0; i < 256; ++i) {
@@ -673,6 +795,19 @@ int main() {
         }
       }
       expect(am45_identity, "AM45 asks for exactly what it was given");
+      bool sunflower_identity = true;
+      for (int res : {300, 600, 1200}) {
+        for (unsigned spacing : {4u, 6u, 12u}) {
+          const std::vector<uint8_t> table = dot_transfer_lut(engine_transfer(
+              sisterhl2030::with_size(sisterhl2030::kSunflowerScreen, spacing),
+              sisterhl2030::device_grid(res)));
+          for (int i = 0; i < 256; ++i) {
+            sunflower_identity = sunflower_identity && table[static_cast<size_t>(i)] == i;
+          }
+        }
+      }
+      expect(sunflower_identity,
+             "Sunflower starts from AM45's calibration: no correction at all");
       expect(dot_transfer_lut(engine_transfer(
                  sisterhl2030::kAtkinsonScreen,
                  sisterhl2030::device_grid(600)))[128] != 128,
@@ -691,12 +826,15 @@ int main() {
                  sisterhl2030::screen_for_style("bayer") ==
                      &sisterhl2030::kBayerScreen,
              "floyd-steinberg and bayer print with their own screens");
+      expect(sisterhl2030::screen_for_style("sunflower") ==
+                 &sisterhl2030::kSunflowerScreen,
+             "print-style=sunflower prints with Sunflower");
       expect(sisterhl2030::screen_for_style("Pencil") == nullptr &&
                  sisterhl2030::screen_for_style("") == nullptr &&
                  sisterhl2030::screen_for_style(nullptr) == nullptr,
              "anything else names no screen");
-      expect(&sisterhl2030::kDefaultScreen == &sisterhl2030::kAtkinsonScreen,
-             "a printer with no stored style keeps printing Pencil style");
+      expect(&sisterhl2030::kDefaultScreen == &sisterhl2030::kSunflowerScreen,
+             "a printer with no stored style prints with Sunflower");
 
       // The user's ink curve: identity untouched, and every legal setting
       // keeps zero at zero, hits its two points and never inverts a ramp.

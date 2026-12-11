@@ -246,6 +246,12 @@ h1.doc-heading {
   color: var(--ink-900);
   text-shadow: var(--print-bleed);
 }
+/* The recommended size's star hangs just right of its number, so the number stays centred under its mark. */
+.ruler__star {
+  position: absolute;
+  left: 100%;
+  padding-left: 2px;
+}
 /* The two samples sit on top of each other. Changing style is the ChoiceGroup's motion: the print that leaves fades
    and lifts 8px away while the new one settles down into place, 260 ms, ease-out. */
 .sample__prints {

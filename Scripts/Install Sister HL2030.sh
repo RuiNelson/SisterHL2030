@@ -93,28 +93,32 @@ echo
 
 echo "${c_bold}    Choosing a print style…${c_reset}"
 echo
-echo "SisterHL2030 can print photos and shading two ways. Both are always"
+echo "SisterHL2030 can print photos and shading five ways. All are always"
 echo "installed; this only picks the printer's default, which you can change"
-echo "any time at http://localhost:8631/ under Printing Defaults."
-echo "  ${c_bold}FM${c_reset}  Atkinson — error diffusion, dots scattered"
-echo "        individually. Soft and sketchy. The default on a new install, and"
-echo "        the one whose darkness is calibrated against printed test sheets."
-echo "  ${c_bold}AM${c_reset}  \"Newspaper style\" — 45° clustered-dot ordered dither, dots"
-echo "        grouped into an even grid. Crisper on line art and small text,"
-echo "        with a more visible dot pattern on photos. Calibrated by eye on"
-echo "        paper as needing no darkness correction, so it is left exactly"
-echo "        as the screen renders it."
+echo "any time in the Sister HL2030 app, or at http://localhost:8631/ under"
+echo "Printing Defaults."
+echo "  ${c_bold}SF${c_reset}  Sunflower ⭑ — recommended. Round dots grouped like a halftone's,"
+echo "        set out in spirals the way a sunflower sets out its seeds. The"
+echo "        default on a new install, and the one that printed best on paper."
+echo "  ${c_bold}FM${c_reset}  Atkinson — error diffusion, dots scattered individually. Soft"
+echo "        and sketchy, and the one whose darkness is calibrated against"
+echo "        printed test sheets."
+echo "  ${c_bold}AM${c_reset}  Halftone — 45° clustered-dot ordered dither, dots grouped into"
+echo "        an even grid. Crisp on line art and small text, with a more"
+echo "        visible dot pattern on photos."
+echo "Floyd-Steinberg and Bayer are there too, to choose later."
 echo
 print_style=""
 style_label=""
 while [[ -z "$print_style" ]]; do
-  read -r -p "Default style? [FM/AM] (Enter keeps the current one): " style_answer || true
+  read -r -p "Default style? [SF/FM/AM] (Enter keeps the current one): " style_answer || true
   style_answer="$(printf '%s' "$style_answer" | tr '[:lower:]' '[:upper:]')"
   case "$style_answer" in
-    "") print_style="-";         style_label="unchanged (Atkinson on a new install)" ;;
+    "") print_style="-";         style_label="unchanged (Sunflower on a new install)" ;;
+    SF) print_style="sunflower"; style_label="Sunflower" ;;
     FM) print_style="pencil";    style_label="Atkinson" ;;
-    AM) print_style="newspaper"; style_label="Newspaper style (45° clustered dot)" ;;
-    *)  echo "Please type FM or AM, or press Enter." ;;
+    AM) print_style="newspaper"; style_label="Halftone (45° clustered dot)" ;;
+    *)  echo "Please type SF, FM or AM, or press Enter." ;;
   esac
 done
 echo "${c_green}Print style: ${style_label}.${c_reset}"

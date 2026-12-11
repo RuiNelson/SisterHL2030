@@ -37,14 +37,24 @@ If you have a Brother HL-2030 series printer connected by USB to a Mac,
 yes: running macOS 11 or later. One installer covers both Apple Silicon and
 Intel computers.
 
-## Four print styles
+## Five print styles
 
 SisterHL2030 can turn photos and shaded areas into the dots this laser
-actually prints in four ways. All come with every install, and you can
+actually prints in five ways. All come with every install, and you can
 switch between them whenever you like, with no reinstall. Everything else —
 quality modes, AirPrint, supply levels — is identical either way.
 
-* **Atkinson** — the default. Dots are scattered individually (Atkinson
+* **Sunflower** ⭑ — the default, and the recommended one: of the five, it
+  has printed best on paper. This driver's own: dots grouped like
+  Halftone's, but set out the way a sunflower sets out its seeds, each a
+  golden-angle turn from the last, so instead of a straight grid they fall
+  in spirals that sweep round the middle of the page. Neighbouring dots
+  each take a slightly different share of a grey, so it keeps nearly every
+  shade where a grid of the same coarseness has a few dozen. Its seed
+  spacing, 4 to 12 pixels, sets how coarse the dots are: 6 ⭑, out of the
+  box and recommended, is about 100 lines per inch, as fine as Halftone's;
+  the wider the spacing, the more the spirals show.
+* **Atkinson** — dots scattered individually (Atkinson
   dithering, the technique classic Mac graphics software used), giving a
   soft, sketchy texture like pencil shading. Smoother gradients on photos;
   softer edges on line art and text.
@@ -70,7 +80,7 @@ no administrator password. On any version, the driver's own page at
 <http://localhost:8631/> does the same: choose the printer, then **Printing
 Defaults**, and change **Print style**. The next page you print uses it.
 
-All four have the other settings too:
+All five have the other settings too:
 
 * **Toner save in Draft, Normal and Fine**: whether each quality mode uses
   the printer's own toner saving. Out of the box, Draft and Normal do and
@@ -81,13 +91,15 @@ All four have the other settings too:
   driver is calibrated. The app moves them in half percents and prints a
   calibration page of squares from 0 % to 100 % ink to choose them by.
 
-Not sure which? Atkinson is the one this driver has always shipped
-with — reach for Halftone if what you print is mostly documents,
-line art, text, or color graphics rather than photos. Floyd-Steinberg and
-Bayer are new, and only Atkinson and Halftone have been tuned on paper;
-the app's calibration page is how to set the ink levels for either. If you had installed
-the Newspaper style package from an earlier release, updating keeps it, as
-Halftone.
+Not sure which? Keep Sunflower, the one marked ⭑ in the app and on the
+driver's page. Atkinson is the one this driver shipped with until now;
+reach for Halftone if what you print is mostly documents, line art, text,
+or color graphics rather than photos. Floyd-Steinberg and Bayer are new
+and have not been tuned on paper; the app's calibration page is how to set
+the ink levels for any style. If you had installed the Newspaper style
+package from an earlier release, updating keeps it, as Halftone; printers
+from the Pencil style package move to Sunflower, so choose Atkinson to keep
+the old look.
 
 | Halftone | Atkinson |
 | :---: | :---: |
@@ -136,8 +148,9 @@ Sister HL2030 app.
 * **AirPrint**: print from any Mac, iPhone, or iPad on the network, once
   the printer is connected to one Mac over USB and that Mac is awake.
 * **Correct scaling**: pages print at 100% by default.
-* **Good-looking output**: a choice of four dithering styles for photos
-  and shading, Atkinson, Halftone, Floyd-Steinberg or Bayer (see above),
+* **Good-looking output**: a choice of five dithering styles for photos
+  and shading, Sunflower ⭑ (recommended), Atkinson, Halftone,
+  Floyd-Steinberg or Bayer (see above),
   modelled on how this printer develops dots at each resolution, and
   switchable at any time.
 * **Toner and drum levels**: shown right in System Settings' Supply Levels
@@ -194,7 +207,7 @@ development (as opposed to the `.pkg` installers used for releases):
 
 Both ask for an administrator password and refuse to run if the official
 Brother package is still present; the install script also asks which
-print style to make the default (see [Four print styles](#four-print-styles)
+print style to make the default (see [Five print styles](#five-print-styles)
 above). `Scripts/Uninstall Sister HL2030.sh` reverses it.
 `Scripts/build_distribution_packages.sh` builds the three signed `.pkg`
 files that ship in each release: `InstallSisterDrivers` plus the two
@@ -203,7 +216,8 @@ uninstallers. Their binaries are universal (arm64 + x86_64).
 The style is the printer application's `print-style` attribute (`pencil`,
 which is Atkinson; `newspaper`, which is Halftone, with its cell in
 `halftone-cell`; `floyd-steinberg`, with its dot in `floyd-steinberg-dot`;
-or `bayer`, with its matrix in `bayer-matrix`), read at the start of every
+`bayer`, with its matrix in `bayer-matrix`; or `sunflower`, the default,
+with its seed spacing in `sunflower-seed`), read at the start of every
 job: the job's own value if it
 sent one, otherwise the printer's stored default. From a Terminal:
 

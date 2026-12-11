@@ -83,15 +83,16 @@ only, with no file on disk, no SDK stub and no headers, so `ld` answers
 `--with-tls=gnutls|libressl|openssl` with no "none", even though the app
 passes `PAPPL_SOPTIONS_NO_TLS` and never serves https.
 
-The driver's settings are nine PAPPL **vendor attributes**, resolved **per
+The driver's settings are ten PAPPL **vendor attributes**, resolved **per
 job** by `job_settings()` in `sister_app.cpp`:
 
 | Attribute | Values | Default | What it does |
 |---|---|---|---|
-| `print-style` | `pencil`, `newspaper`, `floyd-steinberg`, `bayer` | `pencil` | the screen, from `kScreens` in `src/encoder/halftone.h`: Atkinson, `AM45` (titled Halftone, the clustered-dot 45° ordered dither), Floyd-Steinberg, Bayer |
+| `print-style` | `pencil`, `newspaper`, `floyd-steinberg`, `bayer`, `sunflower` | `sunflower` | the screen, from `kScreens` in `src/encoder/halftone.h`: Atkinson, `AM45` (titled Halftone, the clustered-dot 45° ordered dither), Floyd-Steinberg, Bayer, Sunflower (round clustered dots on a Vogel spiral, this driver's own) |
 | `halftone-cell` | 3, 4, 5, 6, 7 | 4 | Halftone's size: its dot radius in device pixels |
 | `floyd-steinberg-dot` | 1, 2, 3 | 1 | Floyd-Steinberg's size: the side of its dots in device pixels |
 | `bayer-matrix` | 2, 4, 8, 16 | 8 | Bayer's size: the side of its threshold matrix |
+| `sunflower-seed` | 4, 5, 6, 8, 10, 12 | 6 | Sunflower's size: the distance between neighbouring seeds in device pixels |
 | `toner-save-draft` | boolean | true | PJL `ECONOMODE` in Draft |
 | `toner-save-normal` | boolean | true | … in Normal |
 | `toner-save-fine` | boolean | false | … in Fine |
@@ -104,6 +105,18 @@ vendor attributes into `options->vendor`, so the second lookup is not
 optional. PAPPL keeps the defaults in its state file, shows them on the web
 UI's Printing Defaults page, and accepts them from `modify` and from the
 app's Set-Printer-Attributes; nothing needs a restart.
+
+**The built-in style is Sunflower** (`kDefaultScreen`), because it printed
+best on paper; Pencil was the default until then. The default style is
+also the recommended one: the web UI's labels (`web_strings()`) and the
+app, through `sister_style.recommended`, mark it and its calibrated size
+with ⭑, and PAPPL lists an integer's choices as bare numbers, so on the web
+UI the size's star is in its setting's label. Changing `kDefaultScreen`
+moves fewer printers than it looks: PAPPL writes every vendor default to
+its state file on each save, so a printer that exists keeps the style it
+has, chosen or not. Only new printers follow it, and 1.1.x installs, which
+predate `print-style`: a Pencil-style one moves to Sunflower on upgrade,
+and the installers keep a Newspaper-style one on Halftone (below).
 `rastertosisterhl2030` takes the same names and defaults as CUPS options, so
 the reference path still makes the same bits. `sister-preview` renders
 every screen side by side, each at its calibrated size or at `--size`.
@@ -327,7 +340,8 @@ python3 Scripts/_fake_printer.py 9199 --toner=low &
   way out and `MADV_FREE_REUSE` on the way in. Both halves matter — skipping
   the REUSE corrupts nothing, but the process then under-reports its own
   footprint by a whole page buffer while it holds one, which is how this
-  stayed invisible. Measure with `footprint <pid>`, not `ps` RSS: the released
+  stayed invisible. Sunflower's seed index scales with the page too, so it
+  is held in page buffers as well. Measure with `footprint <pid>`, not `ps` RSS: the released
   pages stay in RSS, clean and reclaimable, until the kernel wants them.
 - **`sister-printer-app modify -u` takes the printer's URI, not the
   system's.** With `-u` the CLI addresses exactly that URI and ignores `-d`,
@@ -410,7 +424,7 @@ python3 Scripts/_fake_printer.py 9199 --toner=low &
   reintroduce it.
 - **The screens are calibrated separately and must stay that way.**
   `kAtkinsonSuppressionUm`/`kAtkinsonDensity`/`kAtkinsonMaxToner*` and
-  the `kAm45*`, `kFloydSteinberg*` and `kBayer*` equivalents are independent
+  the `kAm45*`, `kFloydSteinberg*`, `kBayer*` and `kSunflower*` equivalents are independent
   sets in `halftone.h`; `screen_for_style()` picks one per job. AM45 was
   judged right on paper as it is, so its numbers make `dot_transfer_lut()`
   short-circuit to an exact identity — a real calibration result, not a
@@ -422,7 +436,13 @@ python3 Scripts/_fake_printer.py 9199 --toner=low &
   length is the engine's rather than a screen's, so they start from the
   same measured 58.4 µm, as constants of their own, linearized against
   their own flat-field response and uncapped. Measure them with the sheet
-  before trusting their darkness more than that.
+  before trusting their darkness more than that. Sunflower was not
+  measured with the sheet, but judged on paper by eye, as AM45 was, and it
+  printed best of the five as it is. Its dots are clustered like AM45's, as
+  many to the inch at its calibrated spacing, and the screen is linear by
+  construction (its thresholds are its own distance distribution), so it
+  started from AM45's calibration, no correction at all, and that is now a
+  result; `test_encoder` asserts its identity on every grid as well.
 - **Ink limit is intent, not physics.** `kAtkinsonMaxTonerDraftNormal` (80 %)
   and `kAtkinsonMaxTonerFine` (90 %) clip the top of the transfer table, so
   even a nominal 255 dithers rather than printing a flat solid. They are keyed
@@ -439,7 +459,8 @@ python3 Scripts/_fake_printer.py 9199 --toner=low &
   / delta-vs-previous with substitute and repeat edits); `block.h` is the band
   buffer; `halftone.cc` is serpentine Atkinson and Floyd-Steinberg error
   diffusion, the AM45 45° clustered-dot and Bayer ordered dithers, the
-  colorspace → toner curves, and the 600→300 box downsample.
+  Sunflower clustered dots on a Vogel spiral, the colorspace → toner
+  curves, and the 600→300 box downsample.
 - `src/cups/rastertosisterhl2030.cpp` — the only CUPS-linked code. Reads
   `cups_page_header2_t`, maps colorspaces, resolves quality → `PageParams`.
 - `src/status/` — PJL parsing (`pjl.cc`, pure, unit-tested) split from IOKit USB
@@ -459,7 +480,7 @@ Quality mapping lives in `requested_resolution()` in the filter and
 Vite/React-TS page in a static cassette; `App/README.md` has its layout and
 `App/Scripts/README.md` its scripts. It **never runs as root and never
 installs anything**: it reads `/Library/Printers/SisterHL2030/VERSION`, and
-reads and writes the nine settings over IPP on `127.0.0.1:8631` with its own
+reads and writes the ten settings over IPP on `127.0.0.1:8631` with its own
 small encoder (`App/Sources/SisterHL2030/Model/IPP.swift`), which PAPPL
 accepts from any local user without authentication.
 
@@ -467,7 +488,8 @@ accepts from any local user without authentication.
 `src/encoder` a Swift package, `SisterEncoder`, from the same sources CMake
 builds into `sisterhl2030_encoder` (both static). Swift reaches it through a
 small C interface, `src/encoder/include/sister_encoder.h`, which lists the
-styles from `kScreens` with their size settings, describes a size, gives
+styles from `kScreens` with their size settings and which one is the
+recommended default, describes a size, gives
 the grey-to-toner table, and dithers an RGB image through `dither()`. The package sits at `src/`, not
 in `encoder/`, because the sources include each other as `encoder/…`. With
 it the app draws each style's sample live (`Dithering.swift`): the test
@@ -507,11 +529,11 @@ deletes `App/.bundlerBuild` first, so a release builds the app from
 nothing, and refuses an app whose resources are anything but its one
 `test_target.png`.
 
-The app treats a daemon whose answer lacks any of the nine `xxx-default`
+The app treats a daemon whose answer lacks any of the ten `xxx-default`
 attributes as too old for the settings, rather than showing defaults it
 doesn't have and failing to save them. `swift test`
 in `App/` starts `build/sister-printer-app` on a free port, with its state
-in a temporary directory, and round-trips all nine settings through the
+in a temporary directory, and round-trips all ten settings through the
 app's client; it skips that suite until the driver is built with
 `SISTER_WITH_PAPPL`.
 

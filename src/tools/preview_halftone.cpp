@@ -28,8 +28,8 @@ void usage() {
       << "              the image's own size: one pixel is one dot\n"
       << "  --list-styles  each print style's keyword and title, tab-separated\n"
       << "  --size N    each screen's size setting, the nearest it has: Halftone's\n"
-      << "              cell, Floyd-Steinberg's dot, Bayer's matrix (default:\n"
-      << "              each one's calibrated size)\n"
+      << "              cell, Floyd-Steinberg's dot, Bayer's matrix, Sunflower's\n"
+      << "              seed spacing (default: each one's calibrated size)\n"
       << "  image       JPEG/PNG/TIFF/BMP (converted with sips on macOS)\n"
       << "Without arguments, writes a chart next to the binary.\n";
 }

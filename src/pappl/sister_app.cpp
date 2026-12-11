@@ -78,12 +78,20 @@ constexpr const char* kInkSaturationPoint = "ink-saturation-point";
 // and each value as "name.value"; without these the page shows the raw
 // attribute names. Only English: it is the one language PAPPL itself ships,
 // so a browser asking for anything else gets English keys throughout anyway.
-// The styles' labels are their titles in sisterhl2030::kScreens.
+// The styles' labels are their titles in sisterhl2030::kScreens, and the
+// default one, which the driver recommends, is marked with a star, as in the
+// app. PAPPL writes an integer's choices as bare numbers, with no label to
+// look up, so its recommended size is marked in its setting's label instead.
+constexpr const char* kRecommended = "\u2b51";
 std::string web_strings() {
+  const sisterhl2030::ScreenCalibration& recommended =
+      sisterhl2030::kDefaultScreen;
   std::string strings = "\"print-style\" = \"Print style\";\n";
   for (const sisterhl2030::ScreenCalibration* screen : sisterhl2030::kScreens) {
     strings += std::string("\"print-style.") + screen->style + "\" = \"" +
-               screen->title + "\";\n";
+               screen->title +
+               (screen == &recommended ? std::string(" ") + kRecommended : "") +
+               "\";\n";
   }
   strings +=
       "\"toner-save-draft\" = \"Toner save in Draft\";\n"
@@ -93,8 +101,13 @@ std::string web_strings() {
       "\"ink-saturation-point\" = \"Ink saturation point (0.1 %)\";\n";
   for (const sisterhl2030::ScreenCalibration* screen : sisterhl2030::kScreens) {
     if (screen->setting) {
+      std::string unit = " (pixels)";
+      if (screen == &recommended) {
+        unit = " (pixels, " + std::to_string(screen->setting->calibrated) +
+               " " + kRecommended + ")";
+      }
       strings += std::string("\"") + screen->setting->attribute + "\" = \"" +
-                 screen->setting->label + " (pixels)\";\n";
+                 screen->setting->label + unit + "\";\n";
     }
   }
   return strings;
