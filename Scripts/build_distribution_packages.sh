@@ -9,7 +9,8 @@
 # in every build, and the printer application picks one per job from its
 # print-style attribute (Sunflower by default; any other from the app or the
 # web UI's Printing Defaults page). Its preinstall carries an earlier
-# Newspaper-style install over as that default.
+# install's style over as that default: Newspaper as Halftone, Pencil as
+# Atkinson.
 #
 # Every binary is built once per architecture in its own tree under
 # distrib/build-<arch> and the thin results are joined with lipo, so one .pkg

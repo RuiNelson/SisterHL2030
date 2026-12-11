@@ -114,9 +114,9 @@ with ⭑, and PAPPL lists an integer's choices as bare numbers, so on the web
 UI the size's star is in its setting's label. Changing `kDefaultScreen`
 moves fewer printers than it looks: PAPPL writes every vendor default to
 its state file on each save, so a printer that exists keeps the style it
-has, chosen or not. Only new printers follow it, and 1.1.x installs, which
-predate `print-style`: a Pencil-style one moves to Sunflower on upgrade,
-and the installers keep a Newspaper-style one on Halftone (below).
+has, chosen or not. Only new printers follow it: a 1.1.x install, from
+before `print-style`, is kept by the installers on the style it printed
+with, Pencil on Atkinson and Newspaper on Halftone (below).
 `rastertosisterhl2030` takes the same names and defaults as CUPS options, so
 the reference path still makes the same bits. `sister-preview` renders
 every screen side by side, each at its calibrated size or at `--size`.
@@ -172,11 +172,14 @@ the filter alike. Never use it to fix a darkness problem: that is
 the suppression length, measured on paper. The toner-save flags only choose
 what PJL says — see "ECONOMODE is not an input to the darkness model".
 
-Through 1.1.x each style was its own build and its own `.pkg`. The old binary
-names only the screen it was built with, so the installers tell a
-Newspaper-style one by `grep -a` finding `AM45` and not `Atkinson` (the pkg
-`preinstall` and `_privileged-install.sh`) and store `newspaper` as the
-default once the printer exists. A current binary names both.
+Through 1.1.x each style was its own build and its own `.pkg`. No released
+binary names `print-style`, and each names only the screen it was built
+with, so the installers (the pkg `preinstall` and `_privileged-install.sh`)
+take a binary without `print-style` as one of those: `grep -a` finding
+`AM45` and not `Atkinson` makes it Newspaper, and anything else Pencil,
+the only screen before AM45. They store `newspaper` or `pencil` as the
+default once the printer exists. A current binary names `print-style`, and
+keeps its style in PAPPL's state.
 
 The driver version is `project(sisterhl2030 VERSION …)` in `CMakeLists.txt`
 plus the git sha (`1.1.1+abc1234def56`). The `sister_version` target checks HEAD
@@ -203,14 +206,7 @@ files from `distrib/` to.
 Release notes are user-facing only — what changed for someone printing to
 the HL-2030, in short bullet-point prose — never internal detail like
 tests, CI, or documentation changes. Do not hard-wrap the notes: each
-bullet is a single line and GitHub wraps it. Every notes body ends with
-this centred image after the bullets, unchanged from v0.9.4:
-
-```html
-<p align="center">
-  <img width="700" src="https://github.com/user-attachments/assets/4c6299c5-f93c-40eb-9437-ab7a0e89196a" />
-</p>
-```
+bullet is a single line and GitHub wraps it.
 
 ## Runtime architecture
 

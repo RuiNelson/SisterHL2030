@@ -56,14 +56,19 @@ set +e
     exit 1
   fi
 
-  # Nothing asked for, and the binary being replaced predates print-style
-  # and was built for Newspaper style: keep that. Same test as the pkg's
-  # preinstall -- an old binary names only the screen it was built with.
+  # Nothing asked for, and the binary being replaced predates print-style:
+  # keep the style it was built for, Halftone if it names AM45 alone and
+  # Atkinson otherwise. Same test as the pkg's preinstall.
   if [[ "$STYLE" == "-" && -f "$DEST/sister-printer-app" ]] &&
-     LC_ALL=C grep -a -q AM45 "$DEST/sister-printer-app" &&
-     ! LC_ALL=C grep -a -q Atkinson "$DEST/sister-printer-app"; then
-    STYLE="newspaper"
-    echo "Replacing a Newspaper-style build; keeping that style."
+     ! LC_ALL=C grep -a -q print-style "$DEST/sister-printer-app"; then
+    if LC_ALL=C grep -a -q AM45 "$DEST/sister-printer-app" &&
+       ! LC_ALL=C grep -a -q Atkinson "$DEST/sister-printer-app"; then
+      STYLE="newspaper"
+      echo "Replacing a Newspaper-style build; keeping Halftone."
+    else
+      STYLE="pencil"
+      echo "Replacing a Pencil-style build; keeping Atkinson."
+    fi
   fi
 
   mkdir -p "$DEST/spool" /Library/Logs

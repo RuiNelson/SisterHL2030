@@ -678,9 +678,8 @@ inline constexpr const ScreenCalibration* kScreens[] = {
 // with no stored preference prints with, and the one the app and the web UI
 // mark as recommended (⭑), with its calibrated size. A printer keeps the
 // style stored in its state, so this decides only for printers created
-// after it, and for an install from before print-style existed that a
-// Newspaper-style package did not make (the installers keep that one on
-// Halftone).
+// after it: the installers keep an install from before print-style existed
+// on the style it printed with, Atkinson or Halftone.
 inline constexpr const ScreenCalibration& kDefaultScreen = kSunflowerScreen;
 
 // `screen` at the size of its setting nearest to `size`. A screen without a

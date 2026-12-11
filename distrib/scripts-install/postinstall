@@ -20,7 +20,8 @@ PRINTER="Brother_HL_2030"
 # and ignores -d, so the system URI (ipp://localhost:8631/) would miss.
 PRINTER_URI="ipp://localhost:8631/ipp/print/$PRINTER"
 QUEUE="Brother_HL_2030_series"
-# Left by preinstall when it replaced a Newspaper-style binary.
+# Left by preinstall when it replaced a binary from before print-style:
+# newspaper or pencil, the style that binary printed with.
 STYLE_NOTE="$DEST/.print-style-migrate"
 LOG="/tmp/sisterhl2030-install.log"
 
@@ -120,7 +121,7 @@ set +e
     echo "WARNING: no HL-2030 on USB right now. Connect it and reopen System Settings, or run this installer again." >&2
   fi
 
-  # Keep the style an earlier Newspaper-style package printed with. The
+  # Keep the style an earlier package printed with, Halftone or Atkinson. The
   # default lives in PAPPL's state, per printer, so it can only be stored
   # once the printer exists; without one the note stays for the next run.
   if [[ -f "$STYLE_NOTE" ]]; then
