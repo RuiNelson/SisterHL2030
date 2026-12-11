@@ -182,7 +182,7 @@ default once the printer exists. A current binary names `print-style`, and
 keeps its style in PAPPL's state.
 
 The driver version is `project(sisterhl2030 VERSION …)` in `CMakeLists.txt`
-plus the git sha (`1.1.1+abc1234def56`). The `sister_version` target checks HEAD
+plus the git sha (`2.0.0+abc1234def56`). The `sister_version` target checks HEAD
 and clean/dirty state on each build, writing the header only if it changed.
 Bump the CMake version when shipping
 a user-visible driver change. `sister-printer-app --version` prints the full
@@ -196,12 +196,13 @@ Versioning is semver (`MAJOR.MINOR.PATCH`). 1.0.0 ended the beta, so a
 change that breaks how an existing install is driven now costs a major bump
 rather than a minor one. To cut a release: bump `project(sisterhl2030 VERSION …)` in
 `CMakeLists.txt`, update this file if the example version string above is
-now stale, rebuild the three packages with
-`Scripts/build_distribution_packages.sh` (it compiles `sister-printer-app`
-once per architecture and joins them with `lipo`, and builds the app; see
-"The app"),
-commit, then tag the commit `vMAJOR.MINOR.PATCH` (e.g. `v0.9.2`) with
-`git tag`. The tag is what `gh release create` attaches the three `.pkg`
+now stale, and commit; then, from that clean tree, rebuild the three
+packages with `Scripts/build_distribution_packages.sh` (it compiles
+`sister-printer-app` once per architecture and joins them with `lipo`, and
+builds the app; see "The app"), and tag the commit `vMAJOR.MINOR.PATCH`
+(e.g. `v0.9.2`) with `git tag`. Build after the commit, never before: the
+binaries carry the sha and the dirty flag of the tree they were built from,
+so packages built before it ship as the previous commit's `-dirty`. The tag is what `gh release create` attaches the three `.pkg`
 files from `distrib/` to.
 Release notes are user-facing only — what changed for someone printing to
 the HL-2030, in short bullet-point prose — never internal detail like

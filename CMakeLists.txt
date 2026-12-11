@@ -5,7 +5,7 @@ if(CMAKE_HOST_APPLE AND NOT CMAKE_OSX_DEPLOYMENT_TARGET)
 endif()
 # Bump this when shipping a user-visible driver change. The git sha is
 # appended automatically so an install can be matched to a exact build.
-project(sisterhl2030 VERSION 1.1.1 LANGUAGES CXX)
+project(sisterhl2030 VERSION 2.0.0 LANGUAGES CXX)
 
 set(SISTER_GENERATED_DIR "${CMAKE_BINARY_DIR}/generated")
 add_custom_target(sister_version

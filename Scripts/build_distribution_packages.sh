@@ -402,6 +402,23 @@ fi
 sign_binary "$APP_PATH"
 codesign --verify --strict "$APP_PATH"
 
+# The app is notarized on its own too, and its ticket stapled to it before it
+# goes into the package. The package's ticket covers it as well, but a ticket
+# stapled to a .pkg stays with the .pkg: the copy Installer.app puts in
+# /Applications would otherwise carry none, and Gatekeeper would have to look
+# it up online the first time it opens.
+if [ "$NOTARIZE" = 1 ]; then
+  app_zip="$DISTRIB/SisterHL2030-app-notarize.zip"
+  rm -f "$app_zip"
+  ditto -c -k --keepParent "$APP_PATH" "$app_zip"
+  echo "Submitting the app for notarization (this can take a few minutes)…"
+  xcrun notarytool submit "$app_zip" --keychain-profile "$NOTARY_PROFILE" --wait
+  rm -f "$app_zip"
+  echo "Stapling notarization ticket to the app…"
+  xcrun stapler staple "$APP_PATH"
+  spctl --assess --type execute -vv "$APP_PATH"
+fi
+
 # Not relocatable: by default Installer.app looks for another copy of a
 # bundle with the same identifier anywhere on the disk and "upgrades" that
 # one instead, which would leave /Applications without the app.

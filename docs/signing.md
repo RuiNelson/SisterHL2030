@@ -10,10 +10,13 @@ Gatekeeper bypass, and nothing else.
 
 Three layers, inside out:
 
-1. **Binaries** — `sister-printer-app` and `sister-status` are signed with
-   a **Developer ID Application** certificate, hardened runtime
-   (`--options runtime`) and a secure timestamp. Notarization requires
-   this; an ad-hoc signature is not enough.
+1. **Binaries** — `sister-printer-app`, `sister-status` and the Sister
+   HL2030 app are signed with a **Developer ID Application** certificate,
+   hardened runtime (`--options runtime`) and a secure timestamp.
+   Notarization requires this; an ad-hoc signature is not enough. The app
+   is also notarized on its own and its ticket stapled to it before it goes
+   into the package, so the copy installed in `/Applications` carries its
+   own ticket rather than relying on the package's.
 2. **Packages** — all three `.pkg` files are signed with a **Developer ID
    Installer** certificate (`pkgbuild --sign` / `productbuild --sign`).
    That is a different certificate type from the Application one: an
