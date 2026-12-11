@@ -83,13 +83,15 @@ only, with no file on disk, no SDK stub and no headers, so `ld` answers
 `--with-tls=gnutls|libressl|openssl` with no "none", even though the app
 passes `PAPPL_SOPTIONS_NO_TLS` and never serves https.
 
-The driver's settings are seven PAPPL **vendor attributes**, resolved **per
+The driver's settings are nine PAPPL **vendor attributes**, resolved **per
 job** by `job_settings()` in `sister_app.cpp`:
 
 | Attribute | Values | Default | What it does |
 |---|---|---|---|
-| `print-style` | `pencil`, `newspaper` | `pencil` | Atkinson, or `AM45` (titled Halftone), the clustered-dot 45° ordered dither in `src/encoder/halftone.cc` |
-| `halftone-cell` | 3–7 | 4 | AM45's dot radius in device pixels, clamped; Atkinson ignores it |
+| `print-style` | `pencil`, `newspaper`, `floyd-steinberg`, `bayer` | `pencil` | the screen, from `kScreens` in `src/encoder/halftone.h`: Atkinson, `AM45` (titled Halftone, the clustered-dot 45° ordered dither), Floyd-Steinberg, Bayer |
+| `halftone-cell` | 3, 4, 5, 6, 7 | 4 | Halftone's size: its dot radius in device pixels |
+| `floyd-steinberg-dot` | 1, 2, 3 | 1 | Floyd-Steinberg's size: the side of its dots in device pixels |
+| `bayer-matrix` | 2, 4, 8, 16 | 8 | Bayer's size: the side of its threshold matrix |
 | `toner-save-draft` | boolean | true | PJL `ECONOMODE` in Draft |
 | `toner-save-normal` | boolean | true | … in Normal |
 | `toner-save-fine` | boolean | false | … in Fine |
@@ -103,30 +105,42 @@ optional. PAPPL keeps the defaults in its state file, shows them on the web
 UI's Printing Defaults page, and accepts them from `modify` and from the
 app's Set-Printer-Attributes; nothing needs a restart.
 `rastertosisterhl2030` takes the same names and defaults as CUPS options, so
-the reference path still makes the same bits. `sister-preview` always
-renders both screens side by side. `SISTER_HALFTONE_SCREEN` is gone; an old
+the reference path still makes the same bits. `sister-preview` renders
+every screen side by side, each at its calibrated size or at `--size`.
+`SISTER_HALFTONE_SCREEN` is gone; an old
 build tree that still has it in its cache gets one warning and the entry is
 dropped.
 
 **More dithering algorithms are coming, so nothing outside the encoder lists
-the styles.** `sisterhl2030::kScreens` is the list: each `ScreenCalibration`
-carries its `print-style` keyword and its `title`, and from it follow
-`print-style-supported`, the web UI's labels (`web_strings()`),
-`sister-preview --list-styles`, the app's titles and samples (the app links
-the encoder, see "The app") and the app's choices, which come from the
+the styles or their settings.** `sisterhl2030::kScreens` is the list: each
+`ScreenCalibration` carries its `Algorithm`, its `print-style` keyword, its
+`title` and its size setting, and from it follow `print-style-supported`,
+each size setting's vendor attribute with its `-supported` list and
+`-default`, the web UI's labels (`web_strings()`), `sister-preview
+--list-styles`, the app's titles, rulers and samples (the app links the
+encoder, see "The app") and the app's choices, which come from the
 driver's `print-style-supported` at run time. Every caller dithers through
 `dither(screen, …)`, so adding a screen is a calibration, its dither, a case
-in `dither()`, and one entry in `kScreens`; keep the keywords that exist,
-since printers store them as their default, and change only titles (AM45's
-`newspaper` is titled Halftone).
+in `dither_algorithm()` (and in `boundary_density()` if its dots are not
+single pixels), at most one `SizeSetting`, and one entry in `kScreens`;
+keep the keywords and attribute names that exist, since printers store
+them as their default, and change only titles (AM45's `newspaper` is
+titled Halftone). PAPPL allows 32 vendor attributes, and the six fixed ones
+plus one per size setting must stay under that.
 
-`halftone-cell` is the only setting a screen's calibration does not fix:
-`with_cell()` puts the job's cell on a clustered screen, clamped to
-`kHalftoneCellMin`..`kHalftoneCellMax`. Only the calibrated cell, 4, was
-judged on paper; the others print with the same transfer, which is an
-identity for AM45, and a smaller cell, with more boundary per dot, prints
-darker. That is deliberate: the app's ink calibration page prints with the
-chosen cell, and the ink levels are how a person corrects it.
+**A screen's size is the one setting its calibration does not fix.** A
+`SizeSetting` names its attribute (`halftone-cell`, …), what the app and
+the web UI call it, the sizes a person can choose, the calibrated one, and
+how to describe a size at 600 dpi ("4 (106 lpi)", "8 × 8 (65 levels)",
+"2 (300 dpi)"). Every size is in device pixels. `with_size()` puts the
+job's size on its screen, the nearest of its sizes (the smaller of two as
+near), so the web UI and `modify` can store any integer and a job never
+fails over one; only the chosen screen's size is read. Only the calibrated
+sizes were ever judged, and only AM45's 4 on paper; the others print with
+the same calibration, and a smaller cell, with more boundary per dot,
+prints darker. That is deliberate: the app's ink calibration page prints
+with the chosen screen at the chosen size, and the ink levels are how a
+person corrects it.
 
 The ink curve (`InkCurve` in `halftone.h`) is the **user's preference, not
 a calibration**: x → saturation · x^g through 50 % → mid point, composed
@@ -192,7 +206,7 @@ The driver is a PAPPL printer application. It owns the USB device end to end:
 ```
 app / CUPS queue "Brother_HL_2030_series" (ipp://localhost:8631/ipp/print)
     → sister-printer-app  (LaunchDaemon com.ruinelson.sisterhl2030.printer, port 8631)
-        rasterize → sRGB → luma → Atkinson or AM45 (print-style) → mode 1030 → USB
+        rasterize → sRGB → luma → the print-style's screen → mode 1030 → USB
     → PJL status on the same device for toner and drum
 ```
 
@@ -394,16 +408,21 @@ python3 Scripts/_fake_printer.py 9199 --toner=low &
   the halftone. The old `kAtkinsonEconomodeGain` was never measured anyway —
   it was the ratio of the two hand-tuned gains this model replaced. Don't
   reintroduce it.
-- **The two screens are calibrated separately and must stay that way.**
+- **The screens are calibrated separately and must stay that way.**
   `kAtkinsonSuppressionUm`/`kAtkinsonDensity`/`kAtkinsonMaxToner*` and
-  the `kAm45*` equivalents are independent sets
-  in `halftone.h`; `screen_for_style()` picks one per job. AM45 was
+  the `kAm45*`, `kFloydSteinberg*` and `kBayer*` equivalents are independent
+  sets in `halftone.h`; `screen_for_style()` picks one per job. AM45 was
   judged right on paper as it is, so its numbers make `dot_transfer_lut()`
   short-circuit to an exact identity — a real calibration result, not a
   placeholder. `test_encoder` asserts that identity on every grid, so editing
   the Atkinson numbers can never move an AM45
-  pixel. Don't merge the two sets back together, and don't "fix" AM45 by
-  copying Atkinson's numbers over.
+  pixel. Don't merge the sets back together, and don't "fix" AM45 by
+  copying Atkinson's numbers over. Floyd-Steinberg and Bayer were never
+  measured: their dots are dispersed like Atkinson's, and the suppression
+  length is the engine's rather than a screen's, so they start from the
+  same measured 58.4 µm, as constants of their own, linearized against
+  their own flat-field response and uncapped. Measure them with the sheet
+  before trusting their darkness more than that.
 - **Ink limit is intent, not physics.** `kAtkinsonMaxTonerDraftNormal` (80 %)
   and `kAtkinsonMaxTonerFine` (90 %) clip the top of the transfer table, so
   even a nominal 255 dithers rather than printing a flat solid. They are keyed
@@ -418,9 +437,9 @@ python3 Scripts/_fake_printer.py 9199 --toner=low &
   PJL/PCL envelope and drives banding (flush every 128 lines or when a band
   would exceed 16 384 payload bytes); `line.cc` packs a scanline (white / absolute
   / delta-vs-previous with substitute and repeat edits); `block.h` is the band
-  buffer; `halftone.cc` is serpentine Atkinson dithering, the AM45 45°
-  clustered-dot ordered dither, the colorspace → toner curves, and the
-  600→300 box downsample.
+  buffer; `halftone.cc` is serpentine Atkinson and Floyd-Steinberg error
+  diffusion, the AM45 45° clustered-dot and Bayer ordered dithers, the
+  colorspace → toner curves, and the 600→300 box downsample.
 - `src/cups/rastertosisterhl2030.cpp` — the only CUPS-linked code. Reads
   `cups_page_header2_t`, maps colorspaces, resolves quality → `PageParams`.
 - `src/status/` — PJL parsing (`pjl.cc`, pure, unit-tested) split from IOKit USB
@@ -440,7 +459,7 @@ Quality mapping lives in `requested_resolution()` in the filter and
 Vite/React-TS page in a static cassette; `App/README.md` has its layout and
 `App/Scripts/README.md` its scripts. It **never runs as root and never
 installs anything**: it reads `/Library/Printers/SisterHL2030/VERSION`, and
-reads and writes the seven settings over IPP on `127.0.0.1:8631` with its own
+reads and writes the nine settings over IPP on `127.0.0.1:8631` with its own
 small encoder (`App/Sources/SisterHL2030/Model/IPP.swift`), which PAPPL
 accepts from any local user without authentication.
 
@@ -448,18 +467,20 @@ accepts from any local user without authentication.
 `src/encoder` a Swift package, `SisterEncoder`, from the same sources CMake
 builds into `sisterhl2030_encoder` (both static). Swift reaches it through a
 small C interface, `src/encoder/include/sister_encoder.h`, which lists the
-styles from `kScreens`, gives the cell range and the grey-to-toner table,
-and dithers an RGB image through `dither()`. The package sits at `src/`, not
+styles from `kScreens` with their size settings, describes a size, gives
+the grey-to-toner table, and dithers an RGB image through `dither()`. The package sits at `src/`, not
 in `encoder/`, because the sources include each other as `encoder/…`. With
 it the app draws each style's sample live (`Dithering.swift`): the test
 target, which `App/Scripts/BuildFrontend.py` scales to 800 × 560 into the
-app's one resource, dithered at the chosen cell without the transfer curve,
-one pixel per dot. A new algorithm in the encoder therefore appears in the
-app, title and sample, with no app change. It also prints the ink
+app's one resource, dithered at the chosen size without the transfer curve,
+one pixel per dot. Each style with a size setting gets a ruler under its
+sample, and the settings keep every style's size in one dictionary keyed by
+its attribute (`PrinterSettings.sizes`). A new algorithm in the encoder
+therefore appears in the app, title, ruler and sample, with no app change. It also prints the ink
 calibration page (`CalibrationPage.swift`), which the user reads the ink
 levels off: a greyscale PNG it draws, 41 patches of 1.5 cm at ink levels
 every 2.5 % from 0 % to 100 %, in six rows of seven, sent with Print-Job.
-The job carries its own attributes: the dithering, halftone cell and
+The job carries its own attributes: the dithering, its size and
 Normal's toner saving being edited, saved or not, and the straight ink line
 (50/100) whatever the ink levels, so the defaults are left alone. Each
 patch's grey is the one the linked encoder's `device_gray_to_toner` turns
@@ -486,11 +507,11 @@ deletes `App/.bundlerBuild` first, so a release builds the app from
 nothing, and refuses an app whose resources are anything but its one
 `test_target.png`.
 
-The app treats a daemon whose answer lacks any of the seven `xxx-default`
+The app treats a daemon whose answer lacks any of the nine `xxx-default`
 attributes as too old for the settings, rather than showing defaults it
 doesn't have and failing to save them. `swift test`
 in `App/` starts `build/sister-printer-app` on a free port, with its state
-in a temporary directory, and round-trips all seven settings through the
+in a temporary directory, and round-trips all nine settings through the
 app's client; it skips that suite until the driver is built with
 `SISTER_WITH_PAPPL`.
 

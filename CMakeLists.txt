@@ -341,7 +341,9 @@ if(SISTER_WITH_PAPPL)
   add_test(NAME pappl_features
     COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/test_pappl_features.py
             $<TARGET_FILE:sister-printer-app>)
-  set_tests_properties(pappl_features PROPERTIES TIMEOUT 120)
+  # About 25 print jobs, a few seconds each: every quality, every style and
+  # each style's sizes, and the other settings.
+  set_tests_properties(pappl_features PROPERTIES TIMEOUT 300)
   add_test(NAME pappl_regressions
     COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/test_pappl_regressions.py
             $<TARGET_FILE:sister-printer-app> $<TARGET_FILE:write_test_raster>)

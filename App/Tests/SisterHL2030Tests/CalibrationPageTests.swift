@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+@testable import SisterHL2030
 import CoreGraphics
 import Foundation
 import ImageIO
-@testable import SisterHL2030
 import Testing
 
 /// The ink calibration page: its size, its patches and how it asks to be printed.
@@ -18,7 +18,7 @@ struct CalibrationPageTests {
             tonerSaveFine: false,
             inkMidPoint: 35.5,
             inkSaturationPoint: 85,
-            halftoneCell: 6
+            sizes: ["halftone-cell": 6, "floyd-steinberg-dot": 2, "bayer-matrix": 4]
         ),
         driverVersion: "1.1.1+0123456789ab",
         date: Date(timeIntervalSince1970: 1_800_000_000)
@@ -111,7 +111,18 @@ struct CalibrationPageTests {
         // The straight line, whatever the settings' own ink levels (35.5 % and 85 % here), in tenths of a percent.
         #expect(values["ink-mid-point"] == [.integer(500)])
         #expect(values["ink-saturation-point"] == [.integer(1000)])
+        // Only the chosen style's size goes with the job.
         #expect(values["halftone-cell"] == [.integer(6)])
+        #expect(values["floyd-steinberg-dot"] == nil && values["bayer-matrix"] == nil)
+        var bayer = Self.page.settings
+        bayer.style = "bayer"
+        let bayerValues = Dictionary(uniqueKeysWithValues: CalibrationPage.jobAttributes(bayer).map { (
+            $0.name,
+            $0.values
+        ) })
+        #expect(bayerValues["bayer-matrix"] == [.integer(4)] && bayerValues["halftone-cell"] == nil)
+        bayer.style = "pencil"
+        #expect(!CalibrationPage.jobAttributes(bayer).contains { Dithering.sizes.map(\.attribute).contains($0.name) })
         #expect(values["print-quality"] == [.enumeration(4)])
         #expect(values["print-scaling"] == [.string(tag: IPPTag.keyword, "none")])
     }

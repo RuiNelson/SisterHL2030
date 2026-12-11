@@ -1,8 +1,9 @@
 // Copyright (C) 2026 Rui Nelson
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// Colour → toner, engine darkness model, and the two halftone screens
-// (Atkinson error diffusion and AM45 clustered-dot). Public constants are
+// Colour → toner, engine darkness model, and the halftone screens
+// (Atkinson and Floyd-Steinberg error diffusion, AM45 clustered-dot and Bayer
+// ordered dither). Public constants are
 // the calibrated numbers; change them with the calibration sheet, not by
 // adding per-mode fudge factors.
 
@@ -41,6 +42,26 @@ void atkinson(uint8_t* toner, unsigned width, unsigned height);
 // resolution-dependent.
 void clustered_dot_45(uint8_t* toner, unsigned width, unsigned height,
                       unsigned cell = 4);
+
+// Floyd-Steinberg error diffusion with serpentine scanning: all of each
+// dot's error goes on, 7/16 ahead and 3/16, 5/16 and 1/16 to the row below,
+// so a flat field reproduces its level, unlike Atkinson, which drops a
+// quarter. `dot` is the side of a dot in device pixels: the page is averaged
+// onto a grid `dot` times coarser, dithered there, and each dot drawn as a
+// `dot` x `dot` square. 1 is the classic dither, every pixel its own dot. A
+// bigger dot has less edge for its area, so it survives the engine's
+// suppression (see DotTransfer) where a lone pixel would not, at the cost of
+// resolution: 2 is a 300 dpi pattern on a 600 dpi page.
+void floyd_steinberg(uint8_t* toner, unsigned width, unsigned height,
+                     unsigned dot = 1);
+
+// Bayer ordered dither: each pixel compared with its place in a `matrix` x
+// `matrix` threshold matrix, tiled from the page's corner, which spreads the
+// dots of every level as evenly as an ordered screen can. `matrix` is 2, 4, 8
+// or 16 (anything else is rounded down to one of those) and gives matrix^2 + 1
+// levels; a larger one has more levels and a coarser cross-hatch.
+void bayer(uint8_t* toner, unsigned width, unsigned height,
+           unsigned matrix = 8);
 
 // Pack one 0/255 toner row to 1-bit MSB-first (1 = black).
 void pack_toner_row(const uint8_t* toner_row, unsigned width, uint8_t* packed);
@@ -117,6 +138,9 @@ void nn_upsample_2x_x(std::vector<uint8_t>& toner, unsigned& width,
 // only resolves 1200 along the scan line -- Brother's own PPD calls the mode
 // `1200x600dpi`. So the halftone is computed at 1200x600 and each dithered row
 // is emitted twice to fill the doubled bitmap.
+// The dithering algorithms the encoder has, one per screen in kScreens below.
+enum class Algorithm { kAtkinson, kAm45, kFloydSteinberg, kBayer };
+
 struct DeviceGrid {
   int dpi_x = 600;  // samples per inch along the scan line
   int dpi_y = 600;  // samples per inch down the page
@@ -241,8 +265,11 @@ struct DotTransfer {
   // dithers at the capped level instead of printing flat. Unlike `density`,
   // which bends the whole tone curve, this only clips the top of it.
   float max_toner = 1.0f;
-  bool clustered = false;  // AM45 rather than a dispersed (FM) screen
-  unsigned cell = 4;       // AM45 dot radius in device pixels
+  Algorithm algorithm = Algorithm::kAtkinson;
+  // The screen's size setting (see SizeSetting): AM45's dot radius, Floyd-
+  // Steinberg's dot side, Bayer's matrix side, in device pixels; 1 for a
+  // screen without one.
+  unsigned size = 1;
   // Whether to invert the screen's own flat-field response as well as the
   // engine's erosion. Worth doing for a screen that clips its own tone scale
   // (Atkinson), pointless for one that is already linear (AM45).
@@ -265,12 +292,12 @@ float boundary_density(const DotTransfer& dt, float c);
 // highlight and shadow -- folding it into the model means the requested tone
 // survives while the scattered-dot texture stays exactly as it was.
 //
-// `cell` is meaningful only for the clustered screen; a dispersed one has no
-// cell and ignores it, so any `cell` gives the same table there.
+// `size` is the screen's size setting; a screen without one ignores it, so
+// any `size` gives the same table there.
 //
-// Computed once per thread per screen by actually dithering flat patches, so
-// it can never drift away from what `atkinson()` and `clustered_dot_45()` do.
-const std::vector<uint8_t>& screen_response(bool clustered, unsigned cell);
+// Computed once per thread per screen and size by actually dithering flat
+// patches, so it can never drift away from what the dithers do.
+const std::vector<uint8_t>& screen_response(Algorithm algorithm, unsigned size);
 
 // The engine's contrast gain: 1 means it reproduces patterns faithfully,
 // higher means it suppresses the minority phase harder. Derived from the
@@ -355,10 +382,11 @@ std::vector<uint8_t> compose_luts(const std::vector<uint8_t>& first,
 // Per-screen calibration
 // ---------------------------------------------------------------------------
 //
-// Two independent sets of numbers, deliberately. The screens lay ink down by
-// different geometry and were calibrated by different means, so re-measuring
-// one must never move the other: editing the Atkinson numbers below cannot
-// change a single bit of AM45 output, and the reverse.
+// Independent sets of numbers, deliberately, one per screen. The screens lay
+// ink down by different geometry and were calibrated by different means, so
+// re-measuring one must never move another: editing the Atkinson numbers
+// below cannot change a single bit of AM45, Floyd-Steinberg or Bayer output,
+// and the reverse.
 
 // Atkinson (dispersed / FM): "Pencil style", `print-style=pencil`.
 //
@@ -421,9 +449,92 @@ constexpr unsigned kAm45Cell = 4;  // also the dot radius passed to the screen
 constexpr float kAm45MaxTonerDraftNormal = 1.0f;
 constexpr float kAm45MaxTonerFine = 1.0f;
 
+// Floyd-Steinberg (dispersed / FM): `print-style=floyd-steinberg`.
+//
+// NOT measured on paper with this screen. Its dots are single pixels, or
+// squares of `dot` pixels, scattered like Atkinson's, and the suppression
+// length belongs to the engine rather than to any screen: it is how far the
+// developed image retreats from a toner/paper edge. So the length measured
+// with Atkinson carries over, and the model's geometry does the rest --
+// boundary_density() gives a 2-pixel dot half the edge per unit area of a
+// 1-pixel one, and so a gentler correction. It is a constant of its own all
+// the same, so that re-measuring Atkinson cannot move this screen; measure
+// this one with the same sheet if its prints ever disagree with the model.
+//
+// Linearized, as Atkinson is, against its own flat-field response, which for
+// a dither that passes on all of its error is very nearly the identity. No
+// ink cap: how much toner a page deserves is left to the ink levels, which
+// the app's calibration page is for.
+constexpr float kFloydSteinbergSuppressionUm = 58.4f;
+constexpr float kFloydSteinbergDensity = 1.0f;
+constexpr bool kFloydSteinbergLinearize = true;
+constexpr unsigned kFloydSteinbergDot = 1;  // the classic dither
+constexpr float kFloydSteinbergMaxTonerDraftNormal = 1.0f;
+constexpr float kFloydSteinbergMaxTonerFine = 1.0f;
+
+// Bayer (ordered, dispersed): `print-style=bayer`.
+//
+// NOT measured on paper either, for the same reason and with the same
+// length: its dots are single pixels, as dispersed as Atkinson's, only placed
+// by a matrix instead of by the error. Its flat-field response is the
+// matrix's quantization, matrix^2 + 1 even steps, and it is linearized
+// against that as well. No ink cap.
+constexpr float kBayerSuppressionUm = 58.4f;
+constexpr float kBayerDensity = 1.0f;
+constexpr bool kBayerLinearize = true;
+constexpr unsigned kBayerMatrix = 8;  // 65 levels, an 8-pixel cross-hatch
+constexpr float kBayerMaxTonerDraftNormal = 1.0f;
+constexpr float kBayerMaxTonerFine = 1.0f;
+
+// A screen's size: the one setting of its own a person can choose, as a
+// vendor attribute of the printer application with its own name. Every size
+// is in device pixels -- AM45's dot radius, Floyd-Steinberg's dot side,
+// Bayer's matrix side -- and only the calibrated one was judged at all; the
+// others print with the same calibration, which the app's ink calibration
+// page, printed at the chosen size, is how a person corrects.
+struct SizeSetting {
+  const char* attribute;  // its IPP attribute, such as "halftone-cell"
+  const char* title;      // what the app's ruler calls it, such as "Cell Size"
+  const char* label;      // the web UI's and the job log's, "Halftone cell"
+  unsigned values[8];     // the sizes a person can choose, ascending
+  unsigned count;         // how many of `values` there are
+  unsigned calibrated;    // the default, one of `values`
+  // A size in a few words for people, at 600 dpi: "4 (106 lpi)". Writes at
+  // most `capacity` bytes of UTF-8, as snprintf does, and returns its length.
+  int (*describe)(unsigned size, char* out, size_t capacity);
+};
+
+int describe_halftone_cell(unsigned size, char* out, size_t capacity);
+int describe_bayer_matrix(unsigned size, char* out, size_t capacity);
+int describe_dot(unsigned size, char* out, size_t capacity);
+
+// AM45's cell, `halftone-cell`: the dot radius, so at 600 dpi 3 is ~141 lpi
+// with 18 levels and 7 is ~61 lpi with 98 (see clustered_dot_45). Below 3
+// there are too few levels to hold a grey, above 7 the dots are too coarse
+// for text.
+inline constexpr SizeSetting kHalftoneCell = {
+    "halftone-cell", "Cell Size",  "Halftone cell", {3, 4, 5, 6, 7},
+    5,               kAm45Cell,    describe_halftone_cell};
+// Floyd-Steinberg's dot, `floyd-steinberg-dot`: 1 is 600 dpi, 2 is 300, 3 is
+// 200. Beyond 3 the dots are coarser than Draft's.
+inline constexpr SizeSetting kFloydSteinbergDotSetting = {
+    "floyd-steinberg-dot", "Dot Size", "Floyd-Steinberg dot", {1, 2, 3},
+    3,                     kFloydSteinbergDot,               describe_dot};
+// Bayer's matrix, `bayer-matrix`: 2 x 2 has 5 levels, 16 x 16 has 257, all a
+// 256-level page can use.
+inline constexpr SizeSetting kBayerMatrixSetting = {
+    "bayer-matrix", "Matrix Size", "Bayer matrix", {2, 4, 8, 16},
+    4,              kBayerMatrix,  describe_bayer_matrix};
+
+// The size of `setting` nearest to `size`, the smaller of two as near: the
+// web UI and `modify` can store any integer, and the nearest is what was
+// meant.
+unsigned nearest_size(const SizeSetting& setting, unsigned size);
+
 struct ScreenCalibration {
-  bool clustered;     // AM45 rather than Atkinson
-  unsigned cell;      // AM45 dot radius in device pixels; unused for Atkinson
+  Algorithm algorithm;
+  const SizeSetting* setting;  // its size setting, or nullptr (Atkinson)
+  unsigned size;  // the size it dithers at: the calibrated one, or with_size()
   float suppression_um;
   float density;
   bool linearize;
@@ -431,15 +542,16 @@ struct ScreenCalibration {
   // `DotTransfer::max_toner` and `ink_limit()`.
   float max_toner_draft_normal;
   float max_toner_fine;
-  const char* name;   // "Atkinson" or "AM45", for logs
-  const char* style;  // its `print-style` keyword: "pencil" or "newspaper"
+  const char* name;   // "Atkinson", "AM45", ... for logs
+  const char* style;  // its `print-style` keyword, such as "pencil"
   const char* title;  // what people see it called: the web UI, the app
 };
 
 // `inline`, so every file shares one object rather than a copy each:
 // screen_for_style() hands back a pointer, and callers compare against these.
 inline constexpr ScreenCalibration kAtkinsonScreen = {
-    false,
+    Algorithm::kAtkinson,
+    nullptr,
     0,
     kAtkinsonSuppressionUm,
     kAtkinsonDensity,
@@ -450,7 +562,8 @@ inline constexpr ScreenCalibration kAtkinsonScreen = {
     "pencil",
     "Atkinson"};
 inline constexpr ScreenCalibration kAm45Screen = {
-    true,
+    Algorithm::kAm45,
+    &kHalftoneCell,
     kAm45Cell,
     kAm45SuppressionUm,
     kAm45Density,
@@ -460,36 +573,51 @@ inline constexpr ScreenCalibration kAm45Screen = {
     "AM45",
     "newspaper",
     "Halftone"};
+inline constexpr ScreenCalibration kFloydSteinbergScreen = {
+    Algorithm::kFloydSteinberg,
+    &kFloydSteinbergDotSetting,
+    kFloydSteinbergDot,
+    kFloydSteinbergSuppressionUm,
+    kFloydSteinbergDensity,
+    kFloydSteinbergLinearize,
+    kFloydSteinbergMaxTonerDraftNormal,
+    kFloydSteinbergMaxTonerFine,
+    "Floyd-Steinberg",
+    "floyd-steinberg",
+    "Floyd-Steinberg"};
+inline constexpr ScreenCalibration kBayerScreen = {
+    Algorithm::kBayer,
+    &kBayerMatrixSetting,
+    kBayerMatrix,
+    kBayerSuppressionUm,
+    kBayerDensity,
+    kBayerLinearize,
+    kBayerMaxTonerDraftNormal,
+    kBayerMaxTonerFine,
+    "Bayer",
+    "bayer",
+    "Bayer"};
 
 // Every screen a job can print with, in the order the printer application
 // advertises them -- and the order the app and the web UI list them in, so a
 // new dithering algorithm is one more calibration and one more entry here:
-// its keyword, title, web UI label and app sample all follow from this list. Both are always compiled in: the choice is made per job,
+// its keyword, title, size setting, web UI labels and app sample all follow
+// from this list. All are always compiled in: the choice is made per job,
 // from the `print-style` attribute (the job's own, else the printer's
-// default), so one binary -- and one installer -- serves either style.
-inline constexpr const ScreenCalibration* kScreens[] = {&kAtkinsonScreen,
-                                                        &kAm45Screen};
+// default), so one binary -- and one installer -- serves every style.
+inline constexpr const ScreenCalibration* kScreens[] = {
+    &kAtkinsonScreen, &kAm45Screen, &kFloydSteinbergScreen, &kBayerScreen};
 
 // Pencil style: what every install printed with before the choice existed,
 // and what a printer with no stored preference still prints with.
 inline constexpr const ScreenCalibration& kDefaultScreen = kAtkinsonScreen;
 
-// The cells a person can choose for a clustered screen, the
-// `halftone-cell` setting: the dot radius in device pixels, so at 600 dpi
-// 3 is ~141 lpi with 18 levels and 7 is ~61 lpi with 98 (see
-// clustered_dot_45). Below 3 there are too few levels to hold a grey, above 7
-// the dots are too coarse for text. Only the calibrated cell, kAm45Cell, was
-// judged on paper; the others print with the same identity transfer, and the
-// app's calibration page is how a person sets the ink levels for theirs.
-inline constexpr unsigned kHalftoneCellMin = 3;
-inline constexpr unsigned kHalftoneCellMax = 7;
-
-// `screen` with its cell set to `cell`, clamped to the range above. A
-// dispersed screen has no cell and comes back unchanged.
-ScreenCalibration with_cell(const ScreenCalibration& screen, unsigned cell);
+// `screen` at the size of its setting nearest to `size`. A screen without a
+// size setting comes back unchanged.
+ScreenCalibration with_size(const ScreenCalibration& screen, unsigned size);
 
 // Dithers `toner` (width*height, 0 paper .. 255 black) in place with
-// `screen`'s algorithm, at its cell: every caller that dithers -- the printer
+// `screen`'s algorithm, at its size: every caller that dithers -- the printer
 // application, the reference filter, the app's samples -- goes through here,
 // so a new algorithm is added once.
 void dither(const ScreenCalibration& screen, uint8_t* toner, unsigned width,

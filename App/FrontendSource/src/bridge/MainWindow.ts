@@ -9,14 +9,10 @@ export interface MainWindowView {
   /** The print styles the driver offers, in its order: the `style` keywords to choose from. */
   readonly styles: readonly string[]
   /**
-   * Every dithering algorithm this app's encoder knows, with its title and whether it takes a cell: how to
-   * show the driver's `styles`.
+   * Every dithering algorithm this app's encoder knows, with its title and its size setting: how to show the
+   * driver's `styles`.
    */
   readonly dithering: readonly DitheringStyle[]
-  /** The smallest halftone cell a person can choose. */
-  readonly cellMin: number
-  /** The largest. */
-  readonly cellMax: number
   /** The toner and the drum, as the printer last reported them. */
   readonly supplies: readonly Supply[]
   /** What the app is doing, while it does it, such as "Saving the settings…". */
@@ -47,8 +43,8 @@ export interface DriverState {
 /**
  * The driver's settings, the printer's defaults that the app shows and changes.
  *
- * Each is one of the printer application's vendor attributes, stored by PAPPL as `xxx-default` and read at the
- * start of every job, so a change applies to the next page printed.
+ * Each is one of the printer application's vendor attributes, stored by PAPPL as `xxx-default` and read at the start
+ * of every job, so a change applies to the next page printed.
  */
 export interface PrinterSettings {
   /**
@@ -66,8 +62,11 @@ export interface PrinterSettings {
   readonly inkMidPoint: number
   /** The ink level for 100 % darkness, in percent to a tenth: above 0 and up to 100. No darkness always gets no ink. */
   readonly inkSaturationPoint: number
-  /** The halftone cell, the dot radius in printer dots, for a style that takes one: see ``Dithering/cells``. */
-  readonly halftoneCell: number
+  /**
+   * The size each style with a size setting dithers at, in printer dots, by the setting's attribute: such as
+   * `halftone-cell` for Halftone's cell. Every style the encoder lists has its own, kept while another is chosen.
+   */
+  readonly sizes: { readonly [key: string]: number }
 }
 
 /** A print style as the encoder describes it. */
@@ -76,8 +75,25 @@ export interface DitheringStyle {
   readonly style: string
   /** What people see it called, such as "Atkinson". */
   readonly title: string
-  /** Whether it takes a halftone cell, the `halftone-cell` setting. */
-  readonly hasCell: boolean
+  /** Its size setting, or `nil` for a style without one. */
+  readonly size?: DitheringSize
+}
+
+/**
+ * A style's size setting: the one setting of its own a person chooses for it, in printer dots, such as Halftone's
+ * cell.
+ */
+export interface DitheringSize {
+  /** Its IPP attribute, such as `halftone-cell`; the printer's default is `halftone-cell-default`. */
+  readonly attribute: string
+  /** What people see it called, such as "Cell Size". */
+  readonly title: string
+  /** The sizes a person can choose, ascending. */
+  readonly values: readonly number[]
+  /** The calibrated size, the default. */
+  readonly calibrated: number
+  /** Each of `values` in a few words, at 600 dpi, such as "4 (106 lpi)". */
+  readonly descriptions: readonly string[]
 }
 
 /**
@@ -102,8 +118,8 @@ export interface MainWindowState {
 /**
  * The app's only window: where the driver stands on this Mac, and the printer's settings.
  *
- * It never needs an administrator: the settings go to the printer application over IPP on this Mac, which accepts
- * them from any local user, as its own web page does.
+ * It never needs an administrator: the settings go to the printer application over IPP on this Mac, which accepts them
+ * from any local user, as its own web page does.
  */
 export const MainWindow = Object.freeze({
   /** Resolved when the page has received the window's state. */
@@ -153,21 +169,20 @@ export const MainWindow = Object.freeze({
   },
 
   /**
-   * What a print style makes of the test image at a halftone cell, drawn now by the driver's encoder, which the
-   * app links: a PNG `data:` URL, 800 × 560 dots, or `nil` for a style the encoder doesn't know.
+   * What a print style makes of the test image at a size, drawn now by the driver's encoder, which the app links: a
+   * PNG `data:` URL, 800 × 560 dots, or `nil` for a style the encoder doesn't know.
    *
    * - Parameters:
    *   - style: The style's keyword.
-   *   - cell: The halftone cell, for a style that takes one.
+   *   - size: Its size, for a style with a size setting; ignored otherwise.
    */
-  sample(style: string, cell: number): Promise<string | null> {
-    return be.invoke("sample", { style, cell }) as Promise<string | null>
+  sample(style: string, size: number): Promise<string | null> {
+    return be.invoke("sample", { style, size }) as Promise<string | null>
   },
 
   /**
-   * Prints the ink calibration page with the dithering, halftone cell and toner saving being edited, saved or not,
-   * and no ink levels: see ``CalibrationPage``. They go with the job, as its own, and leave the printer's defaults
-   * alone.
+   * Prints the ink calibration page with the dithering, its size and toner saving being edited, saved or not, and no
+   * ink levels: see ``CalibrationPage``. They go with the job, as its own, and leave the printer's defaults alone.
    *
    * - Parameter settings: The settings being edited, all of them.
    */

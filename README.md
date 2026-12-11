@@ -37,10 +37,10 @@ If you have a Brother HL-2030 series printer connected by USB to a Mac,
 yes: running macOS 11 or later. One installer covers both Apple Silicon and
 Intel computers.
 
-## Two print styles
+## Four print styles
 
 SisterHL2030 can turn photos and shaded areas into the dots this laser
-actually prints in two ways. Both come with every install, and you can
+actually prints in four ways. All come with every install, and you can
 switch between them whenever you like, with no reinstall. Everything else —
 quality modes, AirPrint, supply levels — is identical either way.
 
@@ -55,6 +55,14 @@ quality modes, AirPrint, supply levels — is identical either way.
   cell size sets how coarse the grid is, from 3 (a fine 141 lines per inch,
   fewer greys) to 7 (a coarse 61, more greys); out of the box it is 4, about
   106 lines per inch.
+* **Floyd-Steinberg** — dots scattered individually like Atkinson's, but
+  keeping every shade, the palest and darkest included, where Atkinson
+  lets them go to paper or to black. Its dot size, 1 to 3 pixels, sets how
+  big each dot is: 1, out of the box, is the classic look at 600 dpi;
+  bigger dots hold up better in light areas, at a coarser 300 or 200 dpi.
+* **Bayer** — dots spread in a regular cross-hatch pattern, the look of
+  early computer graphics. Its matrix size, 2 × 2 to 16 × 16, sets how many
+  greys it has, from 5 to 257; out of the box it is 8 × 8, with 65.
 
 To switch, open **Sister HL2030** from Applications on the Mac the printer is
 plugged into; the installer puts it there on macOS 14 or later, and it needs
@@ -62,7 +70,7 @@ no administrator password. On any version, the driver's own page at
 <http://localhost:8631/> does the same: choose the printer, then **Printing
 Defaults**, and change **Print style**. The next page you print uses it.
 
-Both have the other settings too:
+All four have the other settings too:
 
 * **Toner save in Draft, Normal and Fine**: whether each quality mode uses
   the printer's own toner saving. Out of the box, Draft and Normal do and
@@ -75,7 +83,9 @@ Both have the other settings too:
 
 Not sure which? Atkinson is the one this driver has always shipped
 with — reach for Halftone if what you print is mostly documents,
-line art, text, or color graphics rather than photos. If you had installed
+line art, text, or color graphics rather than photos. Floyd-Steinberg and
+Bayer are new, and only Atkinson and Halftone have been tuned on paper;
+the app's calibration page is how to set the ink levels for either. If you had installed
 the Newspaper style package from an earlier release, updating keeps it, as
 Halftone.
 
@@ -126,9 +136,10 @@ Sister HL2030 app.
 * **AirPrint**: print from any Mac, iPhone, or iPad on the network, once
   the printer is connected to one Mac over USB and that Mac is awake.
 * **Correct scaling**: pages print at 100% by default.
-* **Good-looking output**: a choice of two halftone styles for photos and
-  shading, Atkinson or Halftone (see above), each tuned for this printer's
-  resolutions, and switchable at any time.
+* **Good-looking output**: a choice of four dithering styles for photos
+  and shading, Atkinson, Halftone, Floyd-Steinberg or Bayer (see above),
+  modelled on how this printer develops dots at each resolution, and
+  switchable at any time.
 * **Toner and drum levels**: shown right in System Settings' Supply Levels
   panel, same as a modern printer.
 * **Three quality modes**: Draft (300 dpi), Normal (600 dpi), and Fine
@@ -183,15 +194,17 @@ development (as opposed to the `.pkg` installers used for releases):
 
 Both ask for an administrator password and refuse to run if the official
 Brother package is still present; the install script also asks which
-print style to make the default (see [Two print styles](#two-print-styles)
+print style to make the default (see [Four print styles](#four-print-styles)
 above). `Scripts/Uninstall Sister HL2030.sh` reverses it.
 `Scripts/build_distribution_packages.sh` builds the three signed `.pkg`
 files that ship in each release: `InstallSisterDrivers` plus the two
 uninstallers. Their binaries are universal (arm64 + x86_64).
 
 The style is the printer application's `print-style` attribute (`pencil`,
-which is Atkinson, or `newspaper`, which is Halftone, with its cell in
-`halftone-cell`), read at the start of every job: the job's own value if it
+which is Atkinson; `newspaper`, which is Halftone, with its cell in
+`halftone-cell`; `floyd-steinberg`, with its dot in `floyd-steinberg-dot`;
+or `bayer`, with its matrix in `bayer-matrix`), read at the start of every
+job: the job's own value if it
 sent one, otherwise the printer's stored default. From a Terminal:
 
 ```sh

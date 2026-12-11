@@ -21,19 +21,27 @@ size_t sister_style_count(void) { return sisterhl2030::kStyleCount; }
 
 sister_style sister_style_at(size_t index) {
   if (index >= sisterhl2030::kStyleCount) {
-    return sister_style{nullptr, nullptr, false, 0};
+    return sister_style{nullptr, nullptr, nullptr, nullptr, nullptr, 0, 0};
   }
   const sisterhl2030::ScreenCalibration& screen = *sisterhl2030::kScreens[index];
-  return sister_style{screen.style, screen.title, screen.clustered,
-                      screen.clustered ? screen.cell : 0};
+  const sisterhl2030::SizeSetting* setting = screen.setting;
+  if (!setting) {
+    return sister_style{screen.style, screen.title, nullptr, nullptr,
+                        nullptr,      0,            0};
+  }
+  return sister_style{screen.style,      screen.title,   setting->attribute,
+                      setting->title,    setting->values, setting->count,
+                      setting->calibrated};
 }
 
-unsigned sister_halftone_cell_min(void) {
-  return sisterhl2030::kHalftoneCellMin;
-}
-
-unsigned sister_halftone_cell_max(void) {
-  return sisterhl2030::kHalftoneCellMax;
+int sister_describe_size(const char* style, unsigned size, char* out,
+                         size_t capacity) {
+  const sisterhl2030::ScreenCalibration* screen =
+      sisterhl2030::screen_for_style(style);
+  if (!screen || !screen->setting) {
+    return -1;
+  }
+  return screen->setting->describe(size, out, capacity);
 }
 
 uint8_t sister_gray_to_toner(uint8_t gray) {
@@ -42,7 +50,7 @@ uint8_t sister_gray_to_toner(uint8_t gray) {
 
 bool sister_dither_rgb(const uint8_t* pixels, size_t width, size_t height,
                        size_t bytes_per_row, size_t bytes_per_pixel,
-                       const char* style, unsigned cell, uint8_t* toner) {
+                       const char* style, unsigned size, uint8_t* toner) {
   const sisterhl2030::ScreenCalibration* screen =
       sisterhl2030::screen_for_style(style);
   if (!screen || !pixels || !toner || width == 0 || height == 0 ||
@@ -59,7 +67,7 @@ bool sister_dither_rgb(const uint8_t* pixels, size_t width, size_t height,
       toner[y * width + x] = sisterhl2030::rgb_to_toner(px[0], px[1], px[2]);
     }
   }
-  sisterhl2030::dither(sisterhl2030::with_cell(*screen, cell), toner,
+  sisterhl2030::dither(sisterhl2030::with_size(*screen, size), toner,
                        static_cast<unsigned>(width),
                        static_cast<unsigned>(height));
   return true;

@@ -58,8 +58,10 @@ constexpr const char* kStatusJobName = ".sister-status";
 // rstartjob reads them afresh for every job (job_settings), so a change
 // applies to the very next job without restarting anything.
 //
-// Which halftone screen a job prints with: "pencil" (Atkinson) or
-// "newspaper" (AM45), the keywords in sisterhl2030::kScreens.
+// Which halftone screen a job prints with: one of the keywords in
+// sisterhl2030::kScreens, such as "pencil" (Atkinson). Each screen with a
+// size setting adds that setting's own attribute, such as "halftone-cell",
+// after these: see sisterhl2030::SizeSetting.
 constexpr const char* kPrintStyle = "print-style";
 // Whether each print mode sends PJL ECONOMODE = ON. Only the engine's own
 // toner saving: it never feeds back into the halftone (see "ECONOMODE is not
@@ -71,7 +73,6 @@ constexpr const char* kTonerSaveFine = "toner-save-fine";
 // "The user's ink curve" in encoder/halftone.h.
 constexpr const char* kInkMidPoint = "ink-mid-point";
 constexpr const char* kInkSaturationPoint = "ink-saturation-point";
-constexpr const char* kHalftoneCell = "halftone-cell";
 
 // Labels for the web UI. PAPPL looks a vendor attribute up by its own name,
 // and each value as "name.value"; without these the page shows the raw
@@ -89,8 +90,13 @@ std::string web_strings() {
       "\"toner-save-normal\" = \"Toner save in Normal\";\n"
       "\"toner-save-fine\" = \"Toner save in Fine\";\n"
       "\"ink-mid-point\" = \"Ink mid point (0.1 %)\";\n"
-      "\"ink-saturation-point\" = \"Ink saturation point (0.1 %)\";\n"
-      "\"halftone-cell\" = \"Halftone cell (pixels)\";\n";
+      "\"ink-saturation-point\" = \"Ink saturation point (0.1 %)\";\n";
+  for (const sisterhl2030::ScreenCalibration* screen : sisterhl2030::kScreens) {
+    if (screen->setting) {
+      strings += std::string("\"") + screen->setting->attribute + "\" = \"" +
+                 screen->setting->label + " (pixels)\";\n";
+    }
+  }
   return strings;
 }
 
@@ -107,8 +113,9 @@ struct JobSettings {
   bool toner_save_normal = kTonerSaveNormalDefault;
   bool toner_save_fine = kTonerSaveFineDefault;
   sisterhl2030::InkCurve ink;
-  // The clustered screen's dot radius; a dispersed screen ignores it.
-  unsigned cell = sisterhl2030::kAm45Cell;
+  // The size `screen` dithers at, from its size setting; 0 for a screen
+  // without one.
+  unsigned size = 0;
 };
 
 // How long one status transaction may hold the USB device. It runs between
@@ -385,16 +392,19 @@ JobSettings job_settings(pappl_job_t* job, const pappl_pr_options_t* options) {
   papplLogJob(job, PAPPL_LOGLEVEL_INFO, "Print style '%s' (%s): %s screen.",
               settings.screen->style, from, settings.screen->name);
 
-  // Clamped rather than refused: the web UI and `modify` can store any
-  // integer, and the nearest cell is what was meant.
-  settings.cell = sisterhl2030::with_cell(
-                      sisterhl2030::kAm45Screen,
-                      static_cast<unsigned>(std::max(
-                          0, setting_int(options, attrs, kHalftoneCell,
-                                         static_cast<int>(sisterhl2030::kAm45Cell)))))
-                      .cell;
-  if (settings.screen->clustered) {
-    papplLogJob(job, PAPPL_LOGLEVEL_INFO, "Halftone cell %u.", settings.cell);
+  // Only the chosen screen's size matters. The nearest size rather than a
+  // refusal: the web UI and `modify` can store any integer, and the nearest
+  // is what was meant.
+  if (const sisterhl2030::SizeSetting* setting = settings.screen->setting) {
+    settings.size =
+        sisterhl2030::with_size(
+            *settings.screen,
+            static_cast<unsigned>(std::max(
+                0, setting_int(options, attrs, setting->attribute,
+                               static_cast<int>(setting->calibrated)))))
+            .size;
+    papplLogJob(job, PAPPL_LOGLEVEL_INFO, "%s %u.", setting->label,
+                settings.size);
   }
 
   settings.toner_save_draft =
@@ -582,7 +592,7 @@ bool rendpage(pappl_job_t* job, pappl_pr_options_t* options,
   // part of it. See "Engine dot transfer" and "Per-screen calibration" in
   // encoder/halftone.h.
   const sisterhl2030::ScreenCalibration screen =
-      sisterhl2030::with_cell(*state->settings.screen, state->settings.cell);
+      sisterhl2030::with_size(*state->settings.screen, state->settings.size);
   const sisterhl2030::DotTransfer dt =
       sisterhl2030::engine_transfer(screen, grid);
   // The user's ink curve goes first: it says how much toner each grey should
@@ -1039,14 +1049,18 @@ bool driver_cb(pappl_system_t* system, const char* driver_name,
   // The settings: see kPrintStyle and its neighbours. PAPPL owns them from
   // here on, including the defaults the user stores, which it reloads from
   // its state file after this callback has set the built-in ones.
-  driver_data->num_vendor = 7;
+  driver_data->num_vendor = 6;
   driver_data->vendor[0] = kPrintStyle;
   driver_data->vendor[1] = kTonerSaveDraft;
   driver_data->vendor[2] = kTonerSaveNormal;
   driver_data->vendor[3] = kTonerSaveFine;
   driver_data->vendor[4] = kInkMidPoint;
   driver_data->vendor[5] = kInkSaturationPoint;
-  driver_data->vendor[6] = kHalftoneCell;
+  for (const sisterhl2030::ScreenCalibration* screen : sisterhl2030::kScreens) {
+    if (screen->setting && driver_data->num_vendor < PAPPL_MAX_VENDOR) {
+      driver_data->vendor[driver_data->num_vendor++] = screen->setting->attribute;
+    }
+  }
   const char* styles[sizeof(sisterhl2030::kScreens) /
                      sizeof(sisterhl2030::kScreens[0])];
   for (size_t i = 0; i < sizeof(styles) / sizeof(styles[0]); ++i) {
@@ -1084,12 +1098,23 @@ bool driver_cb(pappl_system_t* system, const char* driver_name,
   ippAddInteger(*driver_attrs, IPP_TAG_PRINTER, IPP_TAG_INTEGER,
                 "ink-saturation-point-default",
                 sisterhl2030::kInkSaturationPointDefault);
-  ippAddRange(*driver_attrs, IPP_TAG_PRINTER, "halftone-cell-supported",
-              static_cast<int>(sisterhl2030::kHalftoneCellMin),
-              static_cast<int>(sisterhl2030::kHalftoneCellMax));
-  ippAddInteger(*driver_attrs, IPP_TAG_PRINTER, IPP_TAG_INTEGER,
-                "halftone-cell-default",
-                static_cast<int>(sisterhl2030::kAm45Cell));
+  // Each size setting as the list of its sizes, which the web UI shows as a
+  // menu, and its calibrated size.
+  for (const sisterhl2030::ScreenCalibration* screen : sisterhl2030::kScreens) {
+    const sisterhl2030::SizeSetting* setting = screen->setting;
+    if (!setting) continue;
+    int sizes[sizeof(setting->values) / sizeof(setting->values[0])];
+    for (unsigned i = 0; i < setting->count; ++i) {
+      sizes[i] = static_cast<int>(setting->values[i]);
+    }
+    const std::string name = setting->attribute;
+    ippAddIntegers(*driver_attrs, IPP_TAG_PRINTER, IPP_TAG_INTEGER,
+                   (name + "-supported").c_str(),
+                   static_cast<int>(setting->count), sizes);
+    ippAddInteger(*driver_attrs, IPP_TAG_PRINTER, IPP_TAG_INTEGER,
+                  (name + "-default").c_str(),
+                  static_cast<int>(setting->calibrated));
+  }
 
   return true;
 }

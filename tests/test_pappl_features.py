@@ -4,8 +4,9 @@
 No hardware. Starts a throwaway sister-printer-app, submits test_fixtures/flag.png
 at draft/normal/high, and checks the PJL envelope plus that the page was
 dithered (mixed bytes). Then checks print-style: Pencil by default, Newspaper
-per job and as a stored default, and that default surviving a restart; and
-the other settings: toner saving per mode, and the user's ink curve.
+per job and as a stored default, and that default surviving a restart; each
+style's size setting; and the other settings: toner saving per mode, and the
+user's ink curve.
 Exit non-zero on failure.
 """
 
@@ -313,10 +314,50 @@ def check_print_style(work, ipp_port, env, procs, normal_job):
         print("FAIL: cell: halftone-cell=99 printed nothing", file=sys.stderr)
         failures += 1
 
+    # The other styles, each with its own size setting: asked for by the job,
+    # they print their own pattern; their calibrated size changes nothing,
+    # another size is another pattern, and a size they don't have becomes the
+    # nearest one they do.
+    for style, screen, attribute, label, calibrated, other, nearest in (
+            ("floyd-steinberg", "Floyd-Steinberg", "floyd-steinberg-dot",
+             "Floyd-Steinberg dot", 1, 2, 3),
+            ("bayer", "Bayer", "bayer-matrix", "Bayer matrix", 8, 4, 16)):
+        mark = log.stat().st_size
+        asked = ("print-quality=4", f"print-style={style}")
+        plain = submit_capture(ipp_port, current, asked)
+        same = submit_capture(ipp_port, current, asked + (f"{attribute}={calibrated}",))
+        changed = submit_capture(ipp_port, current, asked + (f"{attribute}={other}",))
+        big = submit_capture(ipp_port, current, asked + (f"{attribute}=99",))
+        tail = log.read_text(errors="replace")[mark:]
+        if not plain or not big:
+            print(f"FAIL: {style}: a job printed nothing", file=sys.stderr)
+            failures += 1
+            continue
+        if not style_logged(log, mark, style, "job", screen):
+            print(f"FAIL: {style}: print-style={style} did not reach the driver",
+                  file=sys.stderr)
+            failures += 1
+        if plain in (normal_job, newspaper_job):
+            print(f"FAIL: {style}: printed the same bytes as another style",
+                  file=sys.stderr)
+            failures += 1
+        if same != plain:
+            print(f"FAIL: {style}: {attribute}={calibrated} is not its default",
+                  file=sys.stderr)
+            failures += 1
+        if changed == plain:
+            print(f"FAIL: {style}: {attribute}={other} printed the same bytes",
+                  file=sys.stderr)
+            failures += 1
+        if f"{label} {other}." not in tail or f"{label} {nearest}." not in tail:
+            print(f"FAIL: {style}: the job's {attribute} was not used, or 99 "
+                  f"did not become {nearest}", file=sys.stderr)
+            failures += 1
+
     if failures == 0:
         print("ok style: pencil by default, newspaper per job, as a stored "
               "default, and after a restart; halftone cells 4, 6 and a "
-              "clamped 99")
+              "clamped 99; Floyd-Steinberg dots and Bayer matrices")
     return failures
 
 

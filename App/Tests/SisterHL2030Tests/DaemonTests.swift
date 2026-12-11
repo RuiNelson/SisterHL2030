@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-import Foundation
 @testable import SisterHL2030
+import Foundation
 import Testing
 
 /// The daemon in the repository's own build tree, `build/`, as its README builds it.
@@ -19,7 +19,7 @@ struct DaemonTests {
             let client = Self.client(port: port, printer: "Brother_HL_2030")
             let read = try await client.getAttributes(PrinterSettings.attributeNames)
             #expect(PrinterSettings(response: read) == PrinterSettings.defaults)
-            #expect(PrinterSettings.styles(in: read) == ["pencil", "newspaper"])
+            #expect(PrinterSettings.styles(in: read) == ["pencil", "newspaper", "floyd-steinberg", "bayer"])
 
             let wanted = PrinterSettings(
                 style: "newspaper",
@@ -28,7 +28,7 @@ struct DaemonTests {
                 tonerSaveFine: true,
                 inkMidPoint: 35.5,
                 inkSaturationPoint: 85,
-                halftoneCell: 6
+                sizes: ["halftone-cell": 6, "floyd-steinberg-dot": 2, "bayer-matrix": 16]
             )
             _ = try await client.setAttributes(wanted.attributes)
             let stored = try await client.getAttributes(PrinterSettings.attributeNames)
@@ -41,7 +41,8 @@ struct DaemonTests {
             do throws(IPPError) {
                 _ = try await Self.client(port: port, printer: "Nobody").getAttributes(["printer-state"])
                 Issue.record("a printer that doesn't exist answered")
-            } catch {
+            }
+            catch {
                 switch error {
                 case .http(404), .status(IPPMessage.notFound, _):
                     break
@@ -55,7 +56,8 @@ struct DaemonTests {
         do throws(IPPError) {
             _ = try await Self.client(port: port, printer: "Brother_HL_2030").getAttributes(["printer-state"])
             Issue.record("a port with no daemon answered")
-        } catch {
+        }
+        catch {
             guard case .unreachable = error else {
                 Issue.record("unexpected error without a daemon: \(error)")
                 return
@@ -77,14 +79,14 @@ struct DaemonTests {
                 tonerSaveFine: false,
                 inkMidPoint: 35.5,
                 inkSaturationPoint: 85,
-                halftoneCell: 6
+                sizes: ["halftone-cell": 6, "floyd-steinberg-dot": 1, "bayer-matrix": 8]
             )
             let page = CalibrationPage(settings: draft, driverVersion: nil, date: Date())
             _ = try await client.printJob(
                 name: "Ink calibration",
                 format: "image/png",
                 jobAttributes: CalibrationPage.jobAttributes(draft),
-                document: try #require(page.png())
+                document: #require(page.png())
             )
 
             var printed: Data?
@@ -94,7 +96,7 @@ struct DaemonTests {
                     try await Task.sleep(for: .milliseconds(200))
                 }
             }
-            let job = String(decoding: try #require(printed, "the page never reached the printer"), as: UTF8.self)
+            let job = try String(decoding: #require(printed, "the page never reached the printer"), as: UTF8.self)
             #expect(job.contains("@PJL SET RESOLUTION = 600"), "not Normal quality")
             #expect(job.contains("ECONOMODE = OFF"), "the job's toner-save-normal didn't reach the page")
             let text = try String(contentsOf: log, encoding: .utf8)
@@ -109,17 +111,16 @@ struct DaemonTests {
     }
 
     private static func client(port: UInt16, printer: String) -> IPPClient {
-        IPPClient(
+        .init(
             url: URL(string: "http://127.0.0.1:\(port)/ipp/print/\(printer)")!,
             printerURI: "ipp://127.0.0.1:\(port)/ipp/print/\(printer)"
         )
     }
 }
 
-/// Runs `body` with the daemon listening on a free port and the HL-2030 added to it, pointed at a socket nobody
-/// listens on, then stops it.
-/// Runs the repository's printer application on a free port, with a printer named Brother_HL_2030 on `device`, and
-/// hands the body the port and the server's log.
+/// Runs `body` with the daemon listening on a free port and the HL-2030 added to it, pointed at a socket nobody listens
+/// on, then stops it. Runs the repository's printer application on a free port, with a printer named Brother_HL_2030 on
+/// `device`, and hands the body the port and the server's log.
 private func withDaemon(
     device: String = "socket://127.0.0.1:9",
     _ body: (UInt16, URL) async throws -> Void
@@ -133,10 +134,14 @@ private func withDaemon(
     server.executableURL = daemon
     server.arguments = [
         "server",
-        "-o", "server-port=\(port)",
-        "-o", "spool-directory=\(directory.appending(path: "spool").path)",
-        "-o", "log-file=\(directory.appending(path: "server.log").path)",
-        "-o", "log-level=info",
+        "-o",
+        "server-port=\(port)",
+        "-o",
+        "spool-directory=\(directory.appending(path: "spool").path)",
+        "-o",
+        "log-file=\(directory.appending(path: "server.log").path)",
+        "-o",
+        "log-level=info",
     ]
     // PAPPL keeps a user's printers in XDG_CONFIG_HOME: a directory of the test's own.
     server.environment = ["XDG_CONFIG_HOME": directory.path, "HOME": directory.path]
@@ -164,8 +169,15 @@ private func withDaemon(
     let add = Process()
     add.executableURL = daemon
     add.arguments = [
-        "add", "-u", "ipp://127.0.0.1:\(port)/", "-d", "Brother_HL_2030",
-        "-m", "sister-hl2030", "-v", device,
+        "add",
+        "-u",
+        "ipp://127.0.0.1:\(port)/",
+        "-d",
+        "Brother_HL_2030",
+        "-m",
+        "sister-hl2030",
+        "-v",
+        device,
     ]
     add.environment = server.environment
     add.standardOutput = FileHandle.nullDevice
@@ -198,7 +210,7 @@ private func freePort() throws -> UInt16 {
         }
     }
     try #require(bound, "no free port")
-    return UInt16(bigEndian: address.sin_port)
+    return .init(bigEndian: address.sin_port)
 }
 
 /// Whether something accepts a connection on 127.0.0.1 at `port`.

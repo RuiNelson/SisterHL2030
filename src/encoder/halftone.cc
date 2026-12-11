@@ -11,12 +11,21 @@
 // dropped. That is what gives Atkinson its crisper, higher-contrast look
 // compared with Floyd–Steinberg, at the cost of flattening detail in the
 // deepest shadows and brightest highlights.
+//
+// Floyd–Steinberg (1976), serpentine, passes on all of it:
+//
+//        *  7
+//     3  5  1     / 16
+//
+// Bayer (1973) is an ordered dither: a recursive threshold matrix,
+// M(2n) = [4M, 4M+2; 4M+3, 4M+1] from M(1) = [0].
 
 #include "encoder/halftone.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <map>
 #include <memory>
@@ -323,18 +332,41 @@ void crop_to_imageable(std::vector<uint8_t>& toner, unsigned& width,
   height = new_h;
 }
 
+namespace {
+
+// One algorithm at one size, as dither() and screen_response() run it.
+void dither_algorithm(Algorithm algorithm, unsigned size, uint8_t* toner,
+                      unsigned width, unsigned height) {
+  switch (algorithm) {
+    case Algorithm::kAm45:
+      clustered_dot_45(toner, width, height, size);
+      return;
+    case Algorithm::kFloydSteinberg:
+      floyd_steinberg(toner, width, height, size);
+      return;
+    case Algorithm::kBayer:
+      bayer(toner, width, height, size);
+      return;
+    case Algorithm::kAtkinson:
+      break;
+  }
+  atkinson(toner, width, height);
+}
+
+}  // namespace
+
 float boundary_density(const DotTransfer& dt, float c) {
   c = std::clamp(c, 0.0f, 1.0f);
   const float w = std::max(dt.pixel_w_um, 1e-6f);
   const float h = std::max(dt.pixel_h_um, 1e-6f);
-  if (dt.clustered) {
+  if (dt.algorithm == Algorithm::kAm45) {
     // One round dot per screen cell. A cell of radius k holds 2*k*k pixels
     // (halftone.h, ClusteredDotScreen), so at coverage c the dot covers
     // n = 2*k*k*c of them; as a disc that is a perimeter of 2*sqrt(pi*n)
     // pixels, and there is one such dot per 2*k*k pixels of paper. Beyond
     // half coverage the dots have merged and it is the white holes that
     // shrink, so the density is symmetric about c = 0.5.
-    const float k = static_cast<float>(std::max(1u, dt.cell));
+    const float k = static_cast<float>(std::max(1u, dt.size));
     const float p = std::sqrt(w * h);
     const float cc = std::min(c, 1.0f - c);
     return std::sqrt(2.0f * 3.14159265f * cc) / (k * p);
@@ -344,7 +376,12 @@ float boundary_density(const DotTransfer& dt, float c) {
   // toner/paper boundary only when its neighbour is the other colour --
   // probability (1-c). Hence the c(1-c) shape, which correctly vanishes at
   // both ends: solid black and bare paper have no interior boundary to lose.
-  return 2.0f * c * (1.0f - c) * (1.0f / w + 1.0f / h);
+  // Floyd-Steinberg's dots are `size` pixels a side, which is the same
+  // pattern on a grid that many times coarser.
+  const float d = dt.algorithm == Algorithm::kFloydSteinberg
+                      ? static_cast<float>(std::max(1u, dt.size))
+                      : 1.0f;
+  return 2.0f * c * (1.0f - c) * (1.0f / (d * w) + 1.0f / (d * h));
 }
 
 float contrast_gain(const DotTransfer& dt) {
@@ -370,22 +407,23 @@ float printed_coverage(const DotTransfer& dt, float pattern_coverage) {
   return black / (black + white);
 }
 
-const std::vector<uint8_t>& screen_response(bool clustered, unsigned cell) {
+const std::vector<uint8_t>& screen_response(Algorithm algorithm, unsigned size) {
   // A patch big enough that error diffusion reaches its steady state, and
   // only its middle is counted so the transient along the top and left edge
   // is not part of the answer.
   constexpr unsigned kSide = 128;
   // Keyed, not single-slot: the caller holds the returned reference, so
   // asking for the other screen must not invalidate it.
-  static thread_local std::map<std::pair<bool, unsigned>, std::vector<uint8_t>>
+  static thread_local std::map<std::pair<Algorithm, unsigned>,
+                                std::vector<uint8_t>>
       cache;
-  // `cell` is part of the key only for the clustered screen. A dispersed
-  // screen has no cell and `atkinson()` never sees the argument, so every
-  // `cell` would otherwise buy its own bit-identical copy of the table --
-  // and each copy costs 256 dithered 128x128 patches to build. Callers do
-  // differ: `engine_transfer()` clamps kAtkinsonScreen's 0 up to 1, the tests
-  // pass 4.
-  const auto key = std::make_pair(clustered, clustered ? cell : 0u);
+  // `size` is part of the key only for a screen that has one. Atkinson has no
+  // size and `atkinson()` never sees the argument, so every `size` would
+  // otherwise buy its own bit-identical copy of the table -- and each copy
+  // costs 256 dithered 128x128 patches to build. Callers do differ:
+  // `engine_transfer()` clamps kAtkinsonScreen's 0 up to 1, the tests pass 4.
+  const auto key = std::make_pair(
+      algorithm, algorithm == Algorithm::kAtkinson ? 0u : size);
   const auto it = cache.find(key);
   if (it != cache.end()) {
     return it->second;
@@ -394,11 +432,7 @@ const std::vector<uint8_t>& screen_response(bool clustered, unsigned cell) {
   std::vector<uint8_t> patch(static_cast<size_t>(kSide) * kSide);
   for (int level = 0; level < 256; ++level) {
     std::fill(patch.begin(), patch.end(), static_cast<uint8_t>(level));
-    if (clustered) {
-      clustered_dot_45(patch.data(), kSide, kSide, cell);
-    } else {
-      atkinson(patch.data(), kSide, kSide);
-    }
+    dither_algorithm(algorithm, size, patch.data(), kSide, kSide);
     long on = 0;
     long n = 0;
     for (unsigned y = kSide / 4; y < kSide * 3 / 4; ++y) {
@@ -422,7 +456,7 @@ float paper_coverage(const DotTransfer& dt, float nominal) {
   if (!dt.linearize) {
     return printed_coverage(dt, c);
   }
-  const std::vector<uint8_t>& screen = screen_response(dt.clustered, dt.cell);
+  const std::vector<uint8_t>& screen = screen_response(dt.algorithm, dt.size);
   const int level = static_cast<int>(std::lround(c * 255.0f));
   return printed_coverage(dt, screen[static_cast<size_t>(level)] / 255.0f);
 }
@@ -450,8 +484,8 @@ DotTransfer engine_transfer(const ScreenCalibration& screen,
   dt.suppression_um = screen.suppression_um;
   dt.density = screen.density;
   dt.max_toner = ink_limit(screen, grid);
-  dt.clustered = screen.clustered;
-  dt.cell = screen.cell > 0 ? screen.cell : 1;
+  dt.algorithm = screen.algorithm;
+  dt.size = screen.size > 0 ? screen.size : 1;
   dt.linearize = screen.linearize;
   return dt;
 }
@@ -540,21 +574,44 @@ void apply_transfer(uint8_t* toner, size_t n, const std::vector<uint8_t>& lut) {
   }
 }
 
-ScreenCalibration with_cell(const ScreenCalibration& screen, unsigned cell) {
+int describe_halftone_cell(unsigned size, char* out, size_t capacity) {
+  // The dots are the cell's radius times sqrt(2) apart (clustered_dot_45).
+  const long lpi = std::lround(600.0 / (std::max(1u, size) * std::sqrt(2.0)));
+  return std::snprintf(out, capacity, "%u (%ld lpi)", size, lpi);
+}
+
+int describe_bayer_matrix(unsigned size, char* out, size_t capacity) {
+  return std::snprintf(out, capacity, "%u \u00d7 %u (%u levels)", size, size,
+                       size * size + 1);
+}
+
+int describe_dot(unsigned size, char* out, size_t capacity) {
+  return std::snprintf(out, capacity, "%u (%u dpi)", size,
+                       600 / std::max(1u, size));
+}
+
+unsigned nearest_size(const SizeSetting& setting, unsigned size) {
+  unsigned best = setting.values[0];
+  for (unsigned i = 1; i < setting.count; ++i) {
+    const unsigned value = setting.values[i];
+    const unsigned distance = value > size ? value - size : size - value;
+    const unsigned best_distance = best > size ? best - size : size - best;
+    if (distance < best_distance) best = value;
+  }
+  return best;
+}
+
+ScreenCalibration with_size(const ScreenCalibration& screen, unsigned size) {
   ScreenCalibration chosen = screen;
-  if (chosen.clustered) {
-    chosen.cell = std::clamp(cell, kHalftoneCellMin, kHalftoneCellMax);
+  if (chosen.setting) {
+    chosen.size = nearest_size(*chosen.setting, size);
   }
   return chosen;
 }
 
 void dither(const ScreenCalibration& screen, uint8_t* toner, unsigned width,
             unsigned height) {
-  if (screen.clustered) {
-    clustered_dot_45(toner, width, height, screen.cell);
-  } else {
-    atkinson(toner, width, height);
-  }
+  dither_algorithm(screen.algorithm, screen.size, toner, width, height);
 }
 
 bool ink_curve_valid(const InkCurve& curve) {
@@ -664,6 +721,108 @@ void atkinson(uint8_t* toner, unsigned width, unsigned height) {
     r[1] = r[2];
     r[2] = done;
     load(r[2], y + 3);
+  }
+}
+
+void floyd_steinberg(uint8_t* toner, unsigned width, unsigned height,
+                     unsigned dot) {
+  if (width == 0 || height == 0) {
+    return;
+  }
+  dot = std::max(1u, dot);
+  // The coarser grid the dots are dithered on: a dot at the right or bottom
+  // edge may cover fewer pixels than dot x dot, and averages only those.
+  const unsigned gw = (width + dot - 1) / dot;
+  const unsigned gh = (height + dot - 1) / dot;
+  // This row's levels plus the error that reached them, and the error that
+  // goes on to the next row. Two cells of slack at each end, so the kernel
+  // never needs a bounds check; what lands there is dropped.
+  std::vector<int> here(gw + 2, 0);
+  std::vector<int> below(gw + 2, 0);
+
+  for (unsigned gy = 0; gy < gh; ++gy) {
+    const unsigned y0 = gy * dot;
+    const unsigned y1 = std::min(height, y0 + dot);
+    for (unsigned gx = 0; gx < gw; ++gx) {
+      const unsigned x0 = gx * dot;
+      const unsigned x1 = std::min(width, x0 + dot);
+      unsigned sum = 0;
+      for (unsigned y = y0; y < y1; ++y) {
+        const uint8_t* row = toner + static_cast<size_t>(y) * width;
+        for (unsigned x = x0; x < x1; ++x) {
+          sum += row[x];
+        }
+      }
+      const unsigned n = (y1 - y0) * (x1 - x0);
+      here[gx + 1] = static_cast<int>((sum + n / 2) / n) + below[gx + 1];
+      below[gx + 1] = 0;
+    }
+    below[0] = below[gw + 1] = 0;
+
+    const int dir = (gy % 2 == 0) ? 1 : -1;
+    const int first = (dir > 0) ? 1 : static_cast<int>(gw);
+    const int end = (dir > 0) ? static_cast<int>(gw) + 1 : 0;
+    for (int i = first; i != end; i += dir) {
+      const int old = here[static_cast<size_t>(i)];
+      const int neu = old >= 128 ? 255 : 0;
+      const int err = old - neu;
+      // All of it goes on: the last share takes what the divisions round
+      // away, so a flat field keeps its level exactly.
+      const int ahead = err * 7 / 16;
+      const int behind = err * 3 / 16;
+      const int under = err * 5 / 16;
+      here[static_cast<size_t>(i + dir)] += ahead;
+      below[static_cast<size_t>(i - dir)] += behind;
+      below[static_cast<size_t>(i)] += under;
+      below[static_cast<size_t>(i + dir)] += err - ahead - behind - under;
+
+      const uint8_t value = static_cast<uint8_t>(neu);
+      const unsigned x0 = static_cast<unsigned>(i - 1) * dot;
+      const unsigned x1 = std::min(width, x0 + dot);
+      for (unsigned y = y0; y < y1; ++y) {
+        std::fill(toner + static_cast<size_t>(y) * width + x0,
+                  toner + static_cast<size_t>(y) * width + x1, value);
+      }
+    }
+  }
+}
+
+void bayer(uint8_t* toner, unsigned width, unsigned height, unsigned matrix) {
+  if (width == 0 || height == 0) {
+    return;
+  }
+  // The largest of 2, 4, 8 and 16 not above `matrix`, and its thresholds,
+  // grown from [0] by M(2n) = [4M, 4M+2; 4M+3, 4M+1].
+  unsigned n = 2;
+  while (n < 16 && n * 2 <= matrix) {
+    n *= 2;
+  }
+  std::vector<unsigned> m(1, 0);
+  for (unsigned side = 1; side < n; side *= 2) {
+    std::vector<unsigned> grown(static_cast<size_t>(side) * side * 4);
+    for (unsigned y = 0; y < side * 2; ++y) {
+      for (unsigned x = 0; x < side * 2; ++x) {
+        static constexpr unsigned kQuadrant[2][2] = {{0, 2}, {3, 1}};
+        grown[static_cast<size_t>(y) * side * 2 + x] =
+            4 * m[static_cast<size_t>(y % side) * side + x % side] +
+            kQuadrant[y / side][x / side];
+      }
+    }
+    m.swap(grown);
+  }
+  // A pixel is black when its level is above its threshold's place among
+  // the n*n: level * n^2 > (threshold + 1/2) * 255, in integers. 0 never
+  // is, 255 always is, and a flat field of level v blackens v/255 of them
+  // to the nearest of the n^2 + 1 steps.
+  const unsigned levels = n * n;
+  for (unsigned y = 0; y < height; ++y) {
+    uint8_t* row = toner + static_cast<size_t>(y) * width;
+    const unsigned* thresholds = m.data() + static_cast<size_t>(y % n) * n;
+    for (unsigned x = 0; x < width; ++x) {
+      row[x] = 2u * row[x] * levels > (2u * thresholds[x % n] + 1u) * 255u
+                   ? 255
+                   : 0;
+    }
   }
 }
 

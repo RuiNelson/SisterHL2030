@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-import Foundation
 @testable import SisterHL2030
+import Foundation
 import Testing
 
 /// The IPP encoding, against bytes written out by hand from RFC 8010.
@@ -41,7 +41,11 @@ struct IPPTests {
                 name: "print-style-supported",
                 values: [.string(tag: IPPTag.keyword, "pencil"), .string(tag: IPPTag.keyword, "newspaper")]
             ),
-            IPPAttribute(group: IPPTag.printerAttributes, name: "ink-saturation-point-supported", values: [.range(1, 1000)]),
+            IPPAttribute(
+                group: IPPTag.printerAttributes,
+                name: "ink-saturation-point-supported",
+                values: [.range(1, 1000)]
+            ),
             IPPAttribute(group: IPPTag.printerAttributes, name: "printer-state", values: [.enumeration(3)]),
         ])
         let decoded = try IPPMessage.decode(message.encoded())
@@ -67,7 +71,11 @@ struct IPPTests {
                 values: [.string(tag: IPPTag.keyword, "newspaper")]
             ),
             IPPAttribute(group: IPPTag.printerAttributes, name: "toner-save-fine-default", values: [.boolean(true)]),
-            IPPAttribute(group: IPPTag.printerAttributes, name: "ink-saturation-point-default", values: [.integer(805)]),
+            IPPAttribute(
+                group: IPPTag.printerAttributes,
+                name: "ink-saturation-point-default",
+                values: [.integer(805)]
+            ),
         ])
         let settings = PrinterSettings(response: response)
         #expect(settings.style == "newspaper")
@@ -85,10 +93,12 @@ struct IPPTests {
         settings.tonerSaveNormal = false
         settings.inkMidPoint = 35.5
         settings.inkSaturationPoint = 90
-        settings.halftoneCell = 6
+        settings.sizes["halftone-cell"] = 6
+        settings.sizes["bayer-matrix"] = 2
         let echoed = IPPMessage(code: 0, requestID: 1, attributes: settings.attributes)
-        #expect(PrinterSettings(response: try IPPMessage.decode(echoed.encoded())) == settings)
-        #expect(Set(settings.attributes.map(\.name)) == Set(PrinterSettings.attributeNames).subtracting(["print-style-supported"]))
+        #expect(try PrinterSettings(response: IPPMessage.decode(echoed.encoded())) == settings)
+        #expect(Set(settings.attributes.map(\.name)) == Set(PrinterSettings.attributeNames)
+            .subtracting(["print-style-supported"]))
     }
 
     @Test func readsTheSuppliesAndLeavesOutUnknownLevels() {

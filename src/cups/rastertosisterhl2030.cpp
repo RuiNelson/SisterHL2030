@@ -309,7 +309,7 @@ int main(int argc, char* argv[]) {
   const char* filename = argc == 7 ? argv[6] : nullptr;
 
   // Same keyword as the printer application's print-style attribute, so the
-  // reference path can make the same bits for either style
+  // reference path can make the same bits for any style
   // (`-o print-style=newspaper`). Absent or unknown means Pencil.
   const std::string style = option_value(options, "print-style");
   const sisterhl2030::ScreenCalibration* screen_for_job =
@@ -321,13 +321,16 @@ int main(int argc, char* argv[]) {
     }
     screen_for_job = &sisterhl2030::kDefaultScreen;
   }
-  // The clustered screen's cell, `halftone-cell`, clamped as the printer
-  // application does.
-  const sisterhl2030::ScreenCalibration screen = sisterhl2030::with_cell(
-      *screen_for_job,
-      static_cast<unsigned>(std::max(
-          0, option_int(options, "halftone-cell",
-                        static_cast<int>(sisterhl2030::kAm45Cell)))));
+  // The screen's size, from its own setting such as `halftone-cell`, the
+  // nearest size as the printer application takes it.
+  const sisterhl2030::SizeSetting* setting = screen_for_job->setting;
+  const sisterhl2030::ScreenCalibration screen =
+      setting ? sisterhl2030::with_size(
+                    *screen_for_job,
+                    static_cast<unsigned>(std::max(
+                        0, option_int(options, setting->attribute,
+                                      static_cast<int>(setting->calibrated)))))
+              : *screen_for_job;
 
   // The printer application's other settings, under the same names and with
   // the same defaults, so this reference path keeps making the same bits.

@@ -5,8 +5,8 @@ import SwiftDuet
 
 /// The app's only window: where the driver stands on this Mac, and the printer's settings.
 ///
-/// It never needs an administrator: the settings go to the printer application over IPP on this Mac, which accepts
-/// them from any local user, as its own web page does.
+/// It never needs an administrator: the settings go to the printer application over IPP on this Mac, which accepts them
+/// from any local user, as its own web page does.
 @Exposed("/FrontendSource/src/bridge/MainWindow.ts")
 final class MainWindow: Window {
     /// What the page shows.
@@ -17,13 +17,9 @@ final class MainWindow: Window {
         let settings: PrinterSettings?
         /// The print styles the driver offers, in its order: the `style` keywords to choose from.
         let styles: [String]
-        /// Every dithering algorithm this app's encoder knows, with its title and whether it takes a cell: how to
-        /// show the driver's `styles`.
+        /// Every dithering algorithm this app's encoder knows, with its title and its size setting: how to show the
+        /// driver's `styles`.
         let dithering: [Dithering.Style]
-        /// The smallest halftone cell a person can choose.
-        let cellMin: Int
-        /// The largest.
-        let cellMax: Int
         /// The toner and the drum, as the printer last reported them.
         let supplies: [Supply]
         /// What the app is doing, while it does it, such as "Saving the settings…".
@@ -40,8 +36,6 @@ final class MainWindow: Window {
         settings: nil,
         styles: [],
         dithering: Dithering.styles,
-        cellMin: Dithering.cells.lowerBound,
-        cellMax: Dithering.cells.upperBound,
         supplies: [],
         activity: "Looking for the driver…",
         message: nil,
@@ -113,26 +107,26 @@ final class MainWindow: Window {
             do throws(IPPError) {
                 _ = try await client.setAttributes(settings.attributes)
                 message = ("The settings are saved. The next page printed uses them.", false)
-            } catch {
+            }
+            catch {
                 message = ("The settings couldn't be saved: \(Self.describe(error)).", true)
             }
             await reload()
         }
     }
 
-    /// What a print style makes of the test image at a halftone cell, drawn now by the driver's encoder, which the
-    /// app links: a PNG `data:` URL, 800 × 560 dots, or `nil` for a style the encoder doesn't know.
+    /// What a print style makes of the test image at a size, drawn now by the driver's encoder, which the app links: a
+    /// PNG `data:` URL, 800 × 560 dots, or `nil` for a style the encoder doesn't know.
     ///
     /// - Parameters:
     ///   - style: The style's keyword.
-    ///   - cell: The halftone cell, for a style that takes one.
-    @Invocable func sample(style: String, cell: Int) -> String? {
-        Dithering.sample(style: style, cell: cell)
+    ///   - size: Its size, for a style with a size setting; ignored otherwise.
+    @Invocable func sample(style: String, size: Int) -> String? {
+        Dithering.sample(style: style, size: size)
     }
 
-    /// Prints the ink calibration page with the dithering, halftone cell and toner saving being edited, saved or not,
-    /// and no ink levels: see ``CalibrationPage``. They go with the job, as its own, and leave the printer's defaults
-    /// alone.
+    /// Prints the ink calibration page with the dithering, its size and toner saving being edited, saved or not, and no
+    /// ink levels: see ``CalibrationPage``. They go with the job, as its own, and leave the printer's defaults alone.
     ///
     /// - Parameter settings: The settings being edited, all of them.
     @Invocable func printCalibrationPage(settings: PrinterSettings) {
@@ -154,10 +148,12 @@ final class MainWindow: Window {
                         document: png
                     )
                     message = ("The calibration page is printing.", false)
-                } catch {
+                }
+                catch {
                     message = ("The calibration page couldn't be printed: \(Self.describe(error)).", true)
                 }
-            } else {
+            }
+            else {
                 message = ("The calibration page couldn't be drawn.", true)
             }
             activity = nil
@@ -180,7 +176,8 @@ final class MainWindow: Window {
             settings = driver.settingsSupported ? PrinterSettings(response: response) : nil
             styles = PrinterSettings.styles(in: response)
             supplies = Supply.all(in: response)
-        } catch {
+        }
+        catch {
             settings = nil
             styles = []
             supplies = []
@@ -207,8 +204,6 @@ final class MainWindow: Window {
             settings: settings,
             styles: styles,
             dithering: Dithering.styles,
-            cellMin: Dithering.cells.lowerBound,
-            cellMax: Dithering.cells.upperBound,
             supplies: supplies,
             activity: activity,
             message: message?.text,

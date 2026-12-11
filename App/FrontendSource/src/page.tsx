@@ -4,6 +4,7 @@ import thumbDown from './assets/thumb-down.svg?raw'
 import thumbUp from './assets/thumb-up.svg?raw'
 import {
   MainWindow,
+  type DitheringSize,
   type DitheringStyle,
   type DriverState,
   type MainWindowView,
@@ -16,28 +17,30 @@ const initial: MainWindowView = {
   driver: { daemonRunning: false, printerRegistered: false, settingsSupported: false },
   styles: [],
   dithering: [],
-  cellMin: 3,
-  cellMax: 7,
   supplies: [],
   failed: false,
 }
 
-/** How the app's encoder describes a style; a keyword it doesn't know is shown as it is, without a cell. */
+/** How the app's encoder describes a style; a keyword it doesn't know is shown as it is, without a size. */
 function describe(dithering: readonly DitheringStyle[], style: string): DitheringStyle {
   return (
     dithering.find((entry) => entry.style === style) ?? {
       style,
       title: style.charAt(0).toUpperCase() + style.slice(1),
-      hasCell: false,
     }
   )
 }
 
-/** A halftone cell's screen ruling at 600 dpi: its dots are the cell's radius times √2 apart. */
-const linesPerInch = (cell: number) => Math.round(600 / (cell * Math.SQRT2))
+/** The size a style dithers at in `settings`, or 0 for a style without a size setting. */
+const sizeOf = (style: DitheringStyle, settings: PrinterSettings) =>
+  style.size ? (settings.sizes[style.size.attribute] ?? style.size.calibrated) : 0
+
+/** A size in a few words, as the encoder puts it: "4 (106 lpi)". */
+const describeSize = (size: DitheringSize, value: number) =>
+  size.descriptions[size.values.indexOf(value)] ?? String(value)
 
 /**
- * The samples drawn so far, by style and cell: going back to a cell, or to a style, shows it at once. Swift draws
+ * The samples drawn so far, by style and size: going back to a size, or to a style, shows it at once. Swift draws
  * each with the driver's encoder when it is first asked for.
  */
 const sampleCache = new Map<string, string>()
@@ -248,7 +251,7 @@ function CalibrationSummary({
     saved !== undefined &&
     (settings.style !== saved.style ||
       settings.tonerSaveNormal !== saved.tonerSaveNormal ||
-      (style.hasCell && settings.halftoneCell !== saved.halftoneCell))
+      sizeOf(style, settings) !== sizeOf(style, saved))
   return (
     <>
       <p>
@@ -258,12 +261,10 @@ function CalibrationSummary({
       <dl className="facts">
         <dt>Algorithm</dt>
         <dd>{style.title}</dd>
-        {style.hasCell && (
+        {style.size && (
           <>
-            <dt>Cell Size</dt>
-            <dd>
-              {settings.halftoneCell} ({linesPerInch(settings.halftoneCell)} lpi)
-            </dd>
+            <dt>{style.size.title}</dt>
+            <dd>{describeSize(style.size, sizeOf(style, settings))}</dd>
           </>
         )}
         <dt>Toner Save</dt>
@@ -393,18 +394,19 @@ function Unavailable({ driver, busy }: { driver: DriverState; busy: boolean }) {
 
 /**
  * The dithering: the driver's styles, each shown as what it makes of the test target, drawn by the app with the
- * driver's own encoder. A style with a halftone cell gets its cell's control under the picture, which redraws it live.
+ * driver's own encoder. A style with a size setting, such as Halftone's cell, gets a ruler for it under the picture,
+ * which redraws it live.
  */
 function Style({ view, settings, change }: { view: MainWindowView; settings: PrinterSettings; change: Change }) {
   const options = (view.styles.length > 0 ? view.styles : [settings.style]).map((style) =>
     describe(view.dithering, style),
   )
   const chosen = options.find((option) => option.style === settings.style) ?? options[0]
-  const cell = settings.halftoneCell
-  const key = (option: DitheringStyle) => `${option.style}@${option.hasCell ? cell : 0}`
+  const size = chosen.size
+  const key = (option: DitheringStyle) => `${option.style}@${sizeOf(option, settings)}`
 
-  // Each style's sample at the cell being edited: from the cache, or drawn by Swift and then cached. A result that
-  // comes back after the cell has moved on is kept in the cache but not shown.
+  // Each style's sample at its size being edited: from the cache, or drawn by Swift and then cached. A result that
+  // comes back after the size has moved on is kept in the cache but not shown.
   const [, redraw] = useState(0)
   const keys = options.map(key).join(' ')
   useEffect(() => {
@@ -413,7 +415,7 @@ function Style({ view, settings, change }: { view: MainWindowView; settings: Pri
     for (const option of options) {
       const wanted = key(option)
       if (sampleCache.has(wanted)) continue
-      MainWindow.sample(option.style, cell).then((url) => {
+      MainWindow.sample(option.style, sizeOf(option, settings)).then((url) => {
         if (url) sampleCache.set(wanted, url)
         if (current) redraw((n) => n + 1)
       })
@@ -421,7 +423,7 @@ function Style({ view, settings, change }: { view: MainWindowView; settings: Pri
     return () => {
       current = false
     }
-    // The options and their cells are all in `keys`.
+    // The options and their sizes are all in `keys`.
   }, [keys])
 
   return (
@@ -467,14 +469,13 @@ function Style({ view, settings, change }: { view: MainWindowView; settings: Pri
             </div>
             <figcaption>Simulated at 600 dpi, one screen pixel per dot: 1.33 × 0.93 inches.</figcaption>
           </figure>
-          {chosen.hasCell && (
+          {size && (
             <Ruler
-              label="Cell Size"
-              min={view.cellMin}
-              max={view.cellMax}
-              value={cell}
-              format={(value) => `${value} (${linesPerInch(value)} lpi)`}
-              onChange={(halftoneCell) => change({ halftoneCell })}
+              label={size.title}
+              values={size.values}
+              value={sizeOf(chosen, settings)}
+              format={(value) => describeSize(size, value)}
+              onChange={(value) => change({ sizes: { ...settings.sizes, [size.attribute]: value } })}
             />
           )}
         </div>
@@ -636,30 +637,33 @@ function Slider({
 const rulerDivisions = 10
 
 /**
- * A slider over whole numbers drawn as a ruler: a double-headed arrow graduated in tenths of a step, every value
- * numbered under its mark, and the design system's paper tab as the cursor. It has no highlighter fill, since a
- * cell size is a size, not an amount.
+ * A slider over a list of sizes drawn as a ruler: a double-headed arrow with the sizes evenly along it, whatever
+ * their numbers, graduated in tenths of a step, each numbered under its mark, and the design system's paper tab as
+ * the cursor. It has no highlighter fill, since a size is not an amount.
  */
 function Ruler({
   label,
-  min,
-  max,
+  values,
   value,
   onChange,
   format,
 }: {
   label: string
-  min: number
-  max: number
+  /** The sizes, ascending. */
+  values: readonly number[]
   value: number
   onChange: (value: number) => void
   format: (value: number) => string
 }) {
-  const span = max - min
-  /** Where a value sits along the cursor's travel, from 0 to 1. */
-  const at = (v: number) => ({ '--at': span > 0 ? (v - min) / span : 0 }) as CSSProperties
+  const span = values.length - 1
+  /** The step `value` is on: its own, or the nearest for a size the list lacks. */
+  const index = values.reduce(
+    (best, v, i) => (Math.abs(v - value) < Math.abs(values[best] - value) ? i : best),
+    0,
+  )
+  /** Where a step sits along the cursor's travel, from 0 to 1. */
+  const at = (step: number) => ({ '--at': span > 0 ? step / span : 0 }) as CSSProperties
   const marks = Array.from({ length: span * rulerDivisions + 1 }, (_, i) => i)
-  const numbers = Array.from({ length: span + 1 }, (_, i) => min + i)
   return (
     <label className="soho-slider ruler">
       <span className="soho-slider__head">
@@ -681,23 +685,25 @@ function Ruler({
               className={`ruler__mark${
                 i % rulerDivisions === 0 ? ' ruler__mark--whole' : i % (rulerDivisions / 2) === 0 ? ' ruler__mark--half' : ''
               }`}
-              style={at(min + i / rulerDivisions)}
+              style={at(i / rulerDivisions)}
             />
           ))}
-          {numbers.map((n) => (
-            <span key={n} className={`ruler__number${n === value ? ' is-current' : ''}`} style={at(n)}>
+          {values.map((n, i) => (
+            <span key={n} className={`ruler__number${i === index ? ' is-current' : ''}`} style={at(i)}>
               {n}
             </span>
           ))}
         </span>
+        {/* It moves through the steps; what it stands for is the size on each. */}
         <input
           className="soho-slider__input"
           type="range"
-          min={min}
-          max={max}
+          min={0}
+          max={span}
           step={1}
-          value={value}
-          onChange={(e) => onChange(Number(e.target.value))}
+          value={index}
+          aria-valuetext={format(values[index])}
+          onChange={(e) => onChange(values[Number(e.target.value)])}
         />
       </span>
     </label>

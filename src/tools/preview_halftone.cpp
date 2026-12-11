@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Rui Nelson
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// Screen preview of the same Atkinson halftone used when printing.
+// Screen preview of the same halftones used when printing.
 // Writes a BMP (white paper, black toner) so Preview.app can open it.
 
 #include <algorithm>
@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
+#include <iterator>
 #include <string>
 #include <unistd.h>
 #include <vector>
@@ -21,13 +22,14 @@ namespace {
 // No-argument default is the built-in chart next to the binary.
 void usage() {
   std::cerr
-      << "usage: sister-preview [--chart] [--cell N] [--style S] [-o out.bmp] [image]\n"
+      << "usage: sister-preview [--chart] [--size N] [--style S] [-o out.bmp] [image]\n"
       << "  --chart     built-in gray ramp, midtones, and colour patches\n"
       << "  --style S   only that print style (see --list-styles), alone and at\n"
       << "              the image's own size: one pixel is one dot\n"
       << "  --list-styles  each print style's keyword and title, tab-separated\n"
-      << "  --cell N    AM screen dot radius in pixels (default 4, ~106 lpi\n"
-      << "              / 32 levels at 600 dpi)\n"
+      << "  --size N    each screen's size setting, the nearest it has: Halftone's\n"
+      << "              cell, Floyd-Steinberg's dot, Bayer's matrix (default:\n"
+      << "              each one's calibrated size)\n"
       << "  image       JPEG/PNG/TIFF/BMP (converted with sips on macOS)\n"
       << "Without arguments, writes a chart next to the binary.\n";
 }
@@ -223,12 +225,11 @@ void make_chart(int w, int h, std::vector<uint8_t>* rgb) {
   }
 }
 
-enum class Screen { kAtkinson, kClusteredDot45 };
-
 // `rgb` is actually BGR (BMP order). Converts to toner, dithers, then writes
 // a white-paper / black-toner BGR bitmap.
-void halftone_rgb(const std::vector<uint8_t>& rgb, int w, int h, Screen screen,
-                  unsigned cell, std::vector<uint8_t>* paper_bgr) {
+void halftone_rgb(const std::vector<uint8_t>& rgb, int w, int h,
+                  const sisterhl2030::ScreenCalibration& screen,
+                  std::vector<uint8_t>* paper_bgr) {
   paper_bgr->assign(static_cast<size_t>(w) * h * 3, 255);
   std::vector<uint8_t> toner(static_cast<size_t>(w) * static_cast<size_t>(h));
   for (int y = 0; y < h; ++y) {
@@ -240,13 +241,8 @@ void halftone_rgb(const std::vector<uint8_t>& rgb, int w, int h, Screen screen,
       toner[static_cast<size_t>(y) * w + x] = sisterhl2030::rgb_to_toner(r, g, b);
     }
   }
-  if (screen == Screen::kAtkinson) {
-    sisterhl2030::atkinson(toner.data(), static_cast<unsigned>(w),
-                          static_cast<unsigned>(h));
-  } else {
-    sisterhl2030::clustered_dot_45(toner.data(), static_cast<unsigned>(w),
-                                  static_cast<unsigned>(h), cell);
-  }
+  sisterhl2030::dither(screen, toner.data(), static_cast<unsigned>(w),
+                       static_cast<unsigned>(h));
   for (int y = 0; y < h; ++y) {
     uint8_t* dst = paper_bgr->data() + static_cast<size_t>(y) * w * 3;
     const uint8_t* trow = toner.data() + static_cast<size_t>(y) * w;
@@ -294,9 +290,10 @@ int main(int argc, char** argv) {
   bool chart = false;
   const char* input = nullptr;
   std::string output;
-  unsigned cell = 4;
-  // With --style, one screen alone, pixel for pixel: the Sister HL2030 app's
-  // print style samples. Without, the three panels side by side.
+  // 0: each screen at its calibrated size.
+  unsigned size = 0;
+  // With --style, one screen alone, pixel for pixel. Without, the original
+  // and every screen side by side.
   const sisterhl2030::ScreenCalibration* style = nullptr;
 
   for (int i = 1; i < argc; ++i) {
@@ -313,12 +310,12 @@ int main(int argc, char** argv) {
     }
     if (std::strcmp(a, "--chart") == 0) {
       chart = true;
-    } else if (std::strcmp(a, "--cell") == 0) {
+    } else if (std::strcmp(a, "--size") == 0) {
       if (i + 1 >= argc) {
         usage();
         return 2;
       }
-      cell = static_cast<unsigned>(std::atoi(argv[++i]));
+      size = static_cast<unsigned>(std::max(0, std::atoi(argv[++i])));
     } else if (std::strcmp(a, "--style") == 0) {
       if (i + 1 >= argc ||
           !(style = sisterhl2030::screen_for_style(argv[i + 1]))) {
@@ -378,13 +375,16 @@ int main(int argc, char** argv) {
     }
   }
 
+  // A screen at the size asked for, or at its own.
+  auto sized = [size](const sisterhl2030::ScreenCalibration& screen) {
+    return size > 0 ? sisterhl2030::with_size(screen, size) : screen;
+  };
+
   if (style) {
-    // The dither alone, with the style's own cell: no transfer curve, so the
-    // sample shows the pattern each algorithm makes of the same image.
+    // The dither alone, at its size: no transfer curve, so the image shows
+    // the pattern the algorithm makes of it.
     std::vector<uint8_t> paper;
-    halftone_rgb(rgb, w, h,
-                 style->clustered ? Screen::kClusteredDot45 : Screen::kAtkinson,
-                 style->clustered ? style->cell : cell, &paper);
+    halftone_rgb(rgb, w, h, sized(*style), &paper);
     if (!write_bmp_bgr(output.c_str(), w, h, paper)) {
       std::perror(output.c_str());
       return 1;
@@ -394,22 +394,33 @@ int main(int argc, char** argv) {
     return 0;
   }
 
-  std::vector<uint8_t> atk;
-  halftone_rgb(rgb, w, h, Screen::kAtkinson, cell, &atk);
-  std::vector<uint8_t> am;
-  halftone_rgb(rgb, w, h, Screen::kClusteredDot45, cell, &am);
+  std::vector<std::vector<uint8_t>> dithered;
+  std::vector<const std::vector<uint8_t>*> panels = {&rgb};
+  std::string order = "original";
+  dithered.reserve(std::size(sisterhl2030::kScreens));
+  for (const sisterhl2030::ScreenCalibration* screen : sisterhl2030::kScreens) {
+    const sisterhl2030::ScreenCalibration at = sized(*screen);
+    dithered.emplace_back();
+    halftone_rgb(rgb, w, h, at, &dithered.back());
+    panels.push_back(&dithered.back());
+    order += std::string(", ") + at.title;
+    if (at.setting) {
+      char size_text[64];
+      at.setting->describe(at.size, size_text, sizeof(size_text));
+      order += std::string(" ") + size_text;
+    }
+  }
 
   int ow = 0;
   int oh = 0;
   std::vector<uint8_t> all;
-  panels_side_by_side({&rgb, &atk, &am}, w, h, &all, &ow, &oh);
+  panels_side_by_side(panels, w, h, &all, &ow, &oh);
   if (!write_bmp_bgr(output.c_str(), ow, oh, all)) {
     std::perror(output.c_str());
     return 1;
   }
   std::cerr << "Wrote " << output << " (" << ow << "x" << oh
-            << "). Left = original, middle = Atkinson, right = AM 45° "
-            << "clustered-dot (cell " << cell << "), as on paper.\n";
+            << "). Left to right: " << order << ".\n";
   if (chart) {
     std::cerr << "Chart: ramp, 25/50/75% gray, colour patches, soft disc.\n"
               << "If the panels read as gray photos, the algorithms are fine\n"

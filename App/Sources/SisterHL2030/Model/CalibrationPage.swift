@@ -9,8 +9,8 @@ import UniformTypeIdentifiers
 /// The ink calibration page: 41 patches, at ink levels from 0 % to 100 % every 2.5 %, headed by how they print.
 ///
 /// It is what the user reads the ink levels off: which ink level looks like which darkness on this printer. So it
-/// prints with no ink levels of its own, the driver's straight line, and each patch asks for exactly its ink level,
-/// the toner the ink curve would hand on. Only what changes how an ink level looks goes with it: the dithering, its
+/// prints with no ink levels of its own, the driver's straight line, and each patch asks for exactly its ink level, the
+/// toner the ink curve would hand on. Only what changes how an ink level looks goes with it: the dithering, its
 /// halftone cell and the toner saving, at Normal quality. Each patch is 1.5 cm square, enough to judge a grey and
 /// little toner to spend, in six rows of seven; the last has six.
 ///
@@ -32,7 +32,7 @@ struct CalibrationPage: Sendable {
         (Int(size.width) * pixelsPerInch / 72, Int(size.height) * pixelsPerInch / 72)
     }
 
-    /// The settings being edited, whose dithering, halftone cell and toner saving the page prints with: not their ink
+    /// The settings being edited, whose dithering, its size and toner saving the page prints with: not their ink
     /// levels.
     var settings: PrinterSettings
     /// The driver's version, if it is installed.
@@ -40,16 +40,18 @@ struct CalibrationPage: Sendable {
     /// When the page was made.
     var date: Date
 
-    /// How the page prints, as the job's own settings: the settings' dithering, at their halftone cell, and Normal's
+    /// How the page prints, as the job's own settings: the settings' dithering, at its size if it has one, and Normal's
     /// toner saving, the straight ink line whatever the settings' ink levels, in Normal quality and at its true size.
     static func jobAttributes(_ settings: PrinterSettings) -> [IPPAttribute] {
         func attribute(_ name: String, _ value: IPPValue) -> IPPAttribute {
-            IPPAttribute(group: IPPTag.jobAttributes, name: name, values: [value])
+            .init(group: IPPTag.jobAttributes, name: name, values: [value])
         }
         let straight = PrinterSettings.defaults
-        return [
-            attribute("print-style", .string(tag: IPPTag.keyword, settings.style)),
-            attribute("halftone-cell", .integer(Int32(settings.halftoneCell))),
+        var style = [attribute("print-style", .string(tag: IPPTag.keyword, settings.style))]
+        if let setting = Dithering.size(of: settings.style), let size = settings.size(of: settings.style) {
+            style.append(attribute(setting.attribute, .integer(Int32(clamping: size))))
+        }
+        return style + [
             attribute("toner-save-normal", .boolean(settings.tonerSaveNormal)),
             attribute("ink-mid-point", .integer(PrinterSettings.tenths(straight.inkMidPoint))),
             attribute("ink-saturation-point", .integer(PrinterSettings.tenths(straight.inkSaturationPoint))),
@@ -63,7 +65,7 @@ struct CalibrationPage: Sendable {
     static func gray(inkLevel: Double) -> UInt8 {
         let target = lround(inkLevel * 255 / 100)
         let best = tonerOfGray.indices.min { abs(tonerOfGray[$0] - target) < abs(tonerOfGray[$1] - target) }
-        return UInt8(best ?? 255)
+        return .init(best ?? 255)
     }
 
     /// The toner the driver makes of each grey.
@@ -71,7 +73,7 @@ struct CalibrationPage: Sendable {
 
     /// An ink level as the page labels it, always to a tenth, as the app shows it: "50.0 %", "52.5 %".
     static func label(_ inkLevel: Double) -> String {
-        String(format: "%.1f %%", inkLevel)
+        .init(format: "%.1f %%", inkLevel)
     }
 
     /// A patch's side, in points: 1.5 cm.
@@ -88,7 +90,7 @@ struct CalibrationPage: Sendable {
         let column = index % perRow
         let widest = CGFloat(perRow) * patchSide + CGFloat(perRow - 1) * patchGap
         let left = (size.width - widest) / 2
-        return CGRect(
+        return .init(
             x: left + CGFloat(column) * (patchSide + patchGap),
             y: 100 + CGFloat(row) * rowPitch,
             width: patchSide,
@@ -172,14 +174,11 @@ struct CalibrationPage: Sendable {
     /// How it prints, in a line.
     private var summary: String {
         let toner = settings.tonerSaveNormal ? "toner save on" : "toner save off"
-        let cell = Dithering.hasCell(settings.style)
-            ? ", cell \(settings.halftoneCell) (\(Self.linesPerInch(cell: settings.halftoneCell)) lpi)" : ""
-        return "\(Dithering.title(of: settings.style)) dithering\(cell), Normal quality, \(toner)."
-    }
-
-    /// A halftone cell's screen ruling at 600 dpi, in lines per inch: the dots are a cell's radius times √2 apart.
-    static func linesPerInch(cell: Int) -> Int {
-        Int((600 / (Double(cell) * 2.0.squareRoot())).rounded())
+        var size = ""
+        if let setting = Dithering.size(of: settings.style), let value = settings.size(of: settings.style) {
+            size = ", \(setting.title.lowercased()) \(Dithering.describe(style: settings.style, size: value))"
+        }
+        return "\(Dithering.title(of: settings.style)) dithering\(size), Normal quality, \(toner)."
     }
 
     /// The driver and the date, in a line.
