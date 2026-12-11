@@ -252,11 +252,17 @@ h1.doc-heading {
   color: var(--ink-900);
   text-shadow: var(--print-bleed);
 }
-/* The recommended size's star hangs just right of its number, so the number stays centred under its mark. */
+/* The recommended size's star sits centred under its number, so the number stays centred under its mark; a ruler
+   with a star keeps a line more below its numbers to hold it. */
+.ruler__body--starred {
+  padding-bottom: 26px;
+}
 .ruler__star {
   position: absolute;
-  left: 100%;
-  padding-left: 2px;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  line-height: 12px;
 }
 /* The two samples sit on top of each other. Changing style is the ChoiceGroup's motion: the print that leaves fades
    and lifts 8px away while the new one settles down into place, 260 ms, ease-out. */

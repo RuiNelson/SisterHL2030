@@ -778,7 +778,9 @@ function Ruler({
         <span className="soho-slider__label">{label}</span>
         <output className="soho-slider__value">{format(value)}</output>
       </span>
-      <span className="ruler__body">
+      <span
+        className={`ruler__body${recommended !== undefined && values.includes(recommended) ? ' ruler__body--starred' : ''}`}
+      >
         <span className="ruler__scale" aria-hidden="true">
           <span className="ruler__shaft" />
           <svg className="ruler__wedge ruler__wedge--start" viewBox="0 0 12 9">
