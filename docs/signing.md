@@ -1,9 +1,9 @@
 # Signing the SisterHL2030 packages
 
-`Scripts/build_distribution_packages.sh` produces four `.pkg` files in
+`Scripts/build_distribution_packages.sh` produces three `.pkg` files in
 `distrib/`. With signing identities configured they come out signed and
 notarized, ready to hand to other people. Without them the script still
-builds all four, but unsigned: they install on the build Mac through a
+builds all three, but unsigned: they install on the build Mac through a
 Gatekeeper bypass, and nothing else.
 
 ## What "signed" covers
@@ -14,7 +14,7 @@ Three layers, inside out:
    a **Developer ID Application** certificate, hardened runtime
    (`--options runtime`) and a secure timestamp. Notarization requires
    this; an ad-hoc signature is not enough.
-2. **Packages** — all four `.pkg` files are signed with a **Developer ID
+2. **Packages** — all three `.pkg` files are signed with a **Developer ID
    Installer** certificate (`pkgbuild --sign` / `productbuild --sign`).
    That is a different certificate type from the Application one: an
    Application identity cannot sign a package.
@@ -92,8 +92,8 @@ pre-approve them.
 ## Verifying a build
 
 ```bash
-pkgutil --check-signature distrib/InstallSisterDrivers.NewspaperStyle.pkg
-spctl --assess --type install -vv distrib/InstallSisterDrivers.NewspaperStyle.pkg
+pkgutil --check-signature distrib/InstallSisterDrivers.pkg
+spctl --assess --type install -vv distrib/InstallSisterDrivers.pkg
 codesign -dv --verbose=4 build/sister-printer-app
 ```
 

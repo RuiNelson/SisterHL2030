@@ -7,11 +7,17 @@
     <choices-outline>
         <line choice="default">
             <line choice="install"/>
+            <line choice="app"/>
         </line>
     </choices-outline>
     <choice id="default"/>
     <choice id="install" visible="false">
         <pkg-ref id="com.ruinelson.sisterhl2030.pkg.install"/>
     </choice>
+    <!-- The Sister HL2030 app needs macOS 12.3, whose WebKit is the first of macOS 12 its page runs in; the driver runs from macOS 11. -->
+    <choice id="app" visible="false" start_selected="system.compareVersions(system.version.ProductVersion, '12.3') &gt;= 0">
+        <pkg-ref id="com.ruinelson.sisterhl2030.pkg.app"/>
+    </choice>
     <pkg-ref id="com.ruinelson.sisterhl2030.pkg.install" version="@VERSION@" onConclusion="none">component-install.pkg</pkg-ref>
+    <pkg-ref id="com.ruinelson.sisterhl2030.pkg.app" version="@VERSION@" onConclusion="none">component-app.pkg</pkg-ref>
 </installer-gui-script>

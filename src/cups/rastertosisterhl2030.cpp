@@ -27,10 +27,6 @@ volatile sig_atomic_t interrupted = 0;
 
 void on_sigterm(int) { interrupted = 1; }
 
-// The screen this build prints with, and the darkness numbers calibrated for
-// it. Constexpr, so the other screen folds out of the binary.
-constexpr sisterhl2030::ScreenCalibration kScreen = sisterhl2030::active_screen();
-
 // ASCII uppercase. Option tokens from CUPS arrive in mixed case.
 std::string upper(std::string s) {
   for (char& c : s) {
@@ -64,6 +60,22 @@ std::string option_value(const char* options, const char* key) {
     }
   }
   return {};
+}
+
+// A true/false option, the printer application's toner-save-* vocabulary.
+bool option_bool(const char* options, const char* key, bool fallback) {
+  const std::string v = option_value(options, key);
+  if (v == "true" || v == "on" || v == "yes") return true;
+  if (v == "false" || v == "off" || v == "no") return false;
+  return fallback;
+}
+
+// An integer option, or `fallback` when it is missing or not a number.
+int option_int(const char* options, const char* key, int fallback) {
+  const std::string v = option_value(options, key);
+  char* end = nullptr;
+  const long parsed = std::strtol(v.c_str(), &end, 10);
+  return v.empty() || *end ? fallback : static_cast<int>(parsed);
 }
 
 // CUPS MediaType string or cupsMediaType enum → PJL MEDIATYPE. The string
@@ -169,8 +181,8 @@ int pjl_resolution(const cups_page_header2_t& h) {
   return 300;
 }
 
-// Quality: draft=300 dpi, normal=600 dpi, high=HQ1200.
-// Draft and Normal also set ECONOMODE; Best (HQ1200) uses full toner.
+// Quality: draft=300 dpi, normal=600 dpi, high=HQ1200. Whether each one
+// also sets ECONOMODE is the toner-save-* options in main().
 int requested_resolution(const char* options, const cups_page_header2_t& h) {
   std::string q = upper(option_value(options, "print-quality"));
   if (q.empty()) {
@@ -296,6 +308,50 @@ int main(int argc, char* argv[]) {
   const char* options = argv[5];
   const char* filename = argc == 7 ? argv[6] : nullptr;
 
+  // Same keyword as the printer application's print-style attribute, so the
+  // reference path can make the same bits for any style
+  // (`-o print-style=newspaper`). Absent or unknown means Pencil.
+  const std::string style = option_value(options, "print-style");
+  const sisterhl2030::ScreenCalibration* screen_for_job =
+      sisterhl2030::screen_for_style(style.c_str());
+  if (!screen_for_job) {
+    if (!style.empty()) {
+      std::fprintf(stderr, "WARNING: unknown print-style '%s', using '%s'\n",
+                   style.c_str(), sisterhl2030::kDefaultScreen.style);
+    }
+    screen_for_job = &sisterhl2030::kDefaultScreen;
+  }
+  // The screen's size, from its own setting such as `halftone-cell`, the
+  // nearest size as the printer application takes it.
+  const sisterhl2030::SizeSetting* setting = screen_for_job->setting;
+  const sisterhl2030::ScreenCalibration screen =
+      setting ? sisterhl2030::with_size(
+                    *screen_for_job,
+                    static_cast<unsigned>(std::max(
+                        0, option_int(options, setting->attribute,
+                                      static_cast<int>(setting->calibrated)))))
+              : *screen_for_job;
+
+  // The printer application's other settings, under the same names and with
+  // the same defaults, so this reference path keeps making the same bits.
+  const bool toner_save_draft = option_bool(options, "toner-save-draft", true);
+  const bool toner_save_normal = option_bool(options, "toner-save-normal", true);
+  const bool toner_save_fine = option_bool(options, "toner-save-fine", false);
+  sisterhl2030::InkCurve ink;
+  ink.mid_point = option_int(options, "ink-mid-point", ink.mid_point);
+  ink.saturation_point =
+      option_int(options, "ink-saturation-point", ink.saturation_point);
+  if (!sisterhl2030::ink_curve_valid(ink)) {
+    const sisterhl2030::InkCurve asked = ink;
+    ink = sisterhl2030::drawable_ink_curve(asked);
+    std::fprintf(stderr,
+                 "WARNING: ink levels %d/%d (0.1 %%) are not drawable, using "
+                 "%d/%d\n",
+                 asked.mid_point, asked.saturation_point, ink.mid_point,
+                 ink.saturation_point);
+  }
+  const std::vector<uint8_t> ink_lut = sisterhl2030::ink_curve_lut(ink);
+
   signal(SIGTERM, on_sigterm);
   signal(SIGPIPE, SIG_IGN);
 
@@ -330,7 +386,9 @@ int main(int argc, char* argv[]) {
     sisterhl2030::PageParams params;
     params.resolution = requested_resolution(options, header);
     params.copies = static_cast<int>(std::max(1u, header.NumCopies));
-    params.economode = params.resolution < 900;
+    params.economode = params.resolution >= 900 ? toner_save_fine
+                       : params.resolution >= 450 ? toner_save_normal
+                                                  : toner_save_draft;
     params.papersize = pjl_paper(header);
     params.mediatype = pjl_media(header.MediaType, header.cupsMediaType);
     {
@@ -359,7 +417,7 @@ int main(int argc, char* argv[]) {
                  "mode=%s ECONOMODE=%s\n",
                  header.cupsWidth, header.cupsHeight, header.cupsBitsPerPixel,
                  header.cupsNumColors, header.cupsColorSpace,
-                 already_1bit ? "passthrough" : kScreen.name,
+                 already_1bit ? "passthrough" : screen.name,
                  mode_name(params.resolution),
                  params.economode ? "ON" : "OFF");
 
@@ -450,23 +508,18 @@ int main(int argc, char* argv[]) {
           std::fprintf(stderr, "INFO: mean toner before dither %.1f / 255\n",
                        mean);
           const sisterhl2030::DotTransfer dt =
-              sisterhl2030::engine_transfer(kScreen, grid);
-          const std::vector<uint8_t> transfer =
-              sisterhl2030::dot_transfer_lut(dt);
+              sisterhl2030::engine_transfer(screen, grid);
+          const std::vector<uint8_t> transfer = sisterhl2030::compose_luts(
+              ink_lut, sisterhl2030::dot_transfer_lut(dt));
           std::fprintf(stderr,
                        "INFO: %s dot transfer %dx%d dpi gain %.2f density "
                        "%.2f ink limit %.0f%%, 25/50/75%% ask for %u/%u/%u\n",
-                       kScreen.name, grid.dpi_x, grid.dpi_y,
+                       screen.name, grid.dpi_x, grid.dpi_y,
                        sisterhl2030::contrast_gain(dt), dt.density,
                        dt.max_toner * 100.0f,
                        transfer[64], transfer[128], transfer[191]);
           sisterhl2030::apply_transfer(toner.data(), toner.size(), transfer);
-          if (kScreen.clustered) {
-            sisterhl2030::clustered_dot_45(toner.data(), out_w, out_h,
-                                           kScreen.cell);
-          } else {
-            sisterhl2030::atkinson(toner.data(), out_w, out_h);
-          }
+          sisterhl2030::dither(screen, toner.data(), out_w, out_h);
         } else {
           // 1-bit resampled onto another grid: the box average produced
           // 0..255 again, so re-threshold.

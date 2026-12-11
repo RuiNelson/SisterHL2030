@@ -37,6 +37,26 @@ if [[ -n "$reasons" ]]; then
   exit 1
 fi
 
+# Before print-style existed each style was its own build, so an earlier
+# install's style has to be carried over, or the new binary would start its
+# printer on Sunflower. Such a binary never names "print-style", and names
+# only the screen it was built with: "AM45" alone came from the
+# Newspaper-style package and stays on Halftone; any other was Atkinson,
+# the only screen before AM45, and stays on it. Leave a note for postinstall
+# to store that style as the printer's default. A current binary keeps the
+# style in PAPPL's own state, so there is nothing to carry. grep, not
+# strings(1): strings is part of the developer tools and is not on every Mac.
+OLD_APP="/Library/Printers/SisterHL2030/sister-printer-app"
+STYLE_NOTE="/Library/Printers/SisterHL2030/.print-style-migrate"
+if [[ -f "$OLD_APP" ]] && ! LC_ALL=C grep -a -q print-style "$OLD_APP"; then
+  if LC_ALL=C grep -a -q AM45 "$OLD_APP" &&
+     ! LC_ALL=C grep -a -q Atkinson "$OLD_APP"; then
+    printf 'newspaper\n' > "$STYLE_NOTE"
+  else
+    printf 'pencil\n' > "$STYLE_NOTE"
+  fi
+fi
+
 arch="$(uname -m)"
 if [[ "$arch" != "arm64" && "$arch" != "x86_64" ]]; then
   echo "WARNING: this Mac reports architecture \"${arch}\"; SisterHL2030 is built for arm64 and x86_64." >&2

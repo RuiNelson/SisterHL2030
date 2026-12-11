@@ -83,20 +83,103 @@ only, with no file on disk, no SDK stub and no headers, so `ld` answers
 `--with-tls=gnutls|libressl|openssl` with no "none", even though the app
 passes `PAPPL_SOPTIONS_NO_TLS` and never serves https.
 
-`sister-printer-app` and `rastertosisterhl2030` print with whichever halftone
-screen `-DSISTER_HALFTONE_SCREEN=` selects at configure time: `ATKINSON`
-(default, unchanged shipping behaviour) or `AM45`, the clustered-dot 45°
-ordered dither in `src/encoder/halftone.cc`. `sister-preview` is unaffected by
-this switch — it always renders both screens side by side regardless of how
-it was built, for comparing them without reprinting.
+The driver's settings are ten PAPPL **vendor attributes**, resolved **per
+job** by `job_settings()` in `sister_app.cpp`:
 
-Switching `SISTER_HALFTONE_SCREEN` on an *existing* `build/` and rebuilding
-right away can silently keep the old screen: reconfigure rewrites
-`flags.make`, and if that lands in the same filesystem-mtime tick as the
-stale `sister_app.cpp.o`, make sees nothing to rebuild. `cmake --build`
-needs `--clean-first` on `sister-printer-app`/`rastertosisterhl2030` whenever
-the screen selection might have changed — `Install Sister HL2030.sh` already
-does this; a fresh `build -B` directory doesn't need it.
+| Attribute | Values | Default | What it does |
+|---|---|---|---|
+| `print-style` | `pencil`, `newspaper`, `floyd-steinberg`, `bayer`, `sunflower` | `sunflower` | the screen, from `kScreens` in `src/encoder/halftone.h`: Atkinson, `AM45` (titled Halftone, the clustered-dot 45° ordered dither), Floyd-Steinberg, Bayer, Sunflower (round clustered dots on a Vogel spiral, this driver's own) |
+| `halftone-cell` | 3, 4, 5, 6, 7 | 4 | Halftone's size: its dot radius in device pixels |
+| `floyd-steinberg-dot` | 1, 2, 3 | 1 | Floyd-Steinberg's size: the side of its dots in device pixels |
+| `bayer-matrix` | 2, 4, 8, 16 | 8 | Bayer's size: the side of its threshold matrix |
+| `sunflower-seed` | 4, 5, 6, 8, 10, 12 | 6 | Sunflower's size: the distance between neighbouring seeds in device pixels |
+| `toner-save-draft` | boolean | true | PJL `ECONOMODE` in Draft |
+| `toner-save-normal` | boolean | true | … in Normal |
+| `toner-save-fine` | boolean | false | … in Fine |
+| `ink-mid-point` | 1–999 | 500 | ink level for 50 % darkness, in tenths of a percent |
+| `ink-saturation-point` | 1–1000 | 1000 | ink level for 100 % darkness, in tenths of a percent |
+
+Each comes from the job's own attribute if it sent one, else the printer's
+`xxx-default`, else the built-in default — PAPPL copies only job-supplied
+vendor attributes into `options->vendor`, so the second lookup is not
+optional. PAPPL keeps the defaults in its state file, shows them on the web
+UI's Printing Defaults page, and accepts them from `modify` and from the
+app's Set-Printer-Attributes; nothing needs a restart.
+
+**The built-in style is Sunflower** (`kDefaultScreen`), because it printed
+best on paper; Pencil was the default until then. The default style is
+also the recommended one: the web UI's labels (`web_strings()`) and the
+app, through `sister_style.recommended`, mark it and its calibrated size
+with ⭑, and PAPPL lists an integer's choices as bare numbers, so on the web
+UI the size's star is in its setting's label. Changing `kDefaultScreen`
+moves fewer printers than it looks: PAPPL writes every vendor default to
+its state file on each save, so a printer that exists keeps the style it
+has, chosen or not. Only new printers follow it: a 1.1.x install, from
+before `print-style`, is kept by the installers on the style it printed
+with, Pencil on Atkinson and Newspaper on Halftone (below).
+`rastertosisterhl2030` takes the same names and defaults as CUPS options, so
+the reference path still makes the same bits. `sister-preview` renders
+every screen side by side, each at its calibrated size or at `--size`.
+`SISTER_HALFTONE_SCREEN` is gone; an old
+build tree that still has it in its cache gets one warning and the entry is
+dropped.
+
+**More dithering algorithms are coming, so nothing outside the encoder lists
+the styles or their settings.** `sisterhl2030::kScreens` is the list: each
+`ScreenCalibration` carries its `Algorithm`, its `print-style` keyword, its
+`title` and its size setting, and from it follow `print-style-supported`,
+each size setting's vendor attribute with its `-supported` list and
+`-default`, the web UI's labels (`web_strings()`), `sister-preview
+--list-styles`, the app's titles, rulers and samples (the app links the
+encoder, see "The app") and the app's choices, which come from the
+driver's `print-style-supported` at run time. Every caller dithers through
+`dither(screen, …)`, so adding a screen is a calibration, its dither, a case
+in `dither_algorithm()` (and in `boundary_density()` if its dots are not
+single pixels), at most one `SizeSetting`, and one entry in `kScreens`;
+keep the keywords and attribute names that exist, since printers store
+them as their default, and change only titles (AM45's `newspaper` is
+titled Halftone). PAPPL allows 32 vendor attributes, and the six fixed ones
+plus one per size setting must stay under that.
+
+**A screen's size is the one setting its calibration does not fix.** A
+`SizeSetting` names its attribute (`halftone-cell`, …), what the app and
+the web UI call it, the sizes a person can choose, the calibrated one, and
+how to describe a size at 600 dpi ("4 (106 lpi)", "8 × 8 (65 levels)",
+"2 (300 dpi)"). Every size is in device pixels. `with_size()` puts the
+job's size on its screen, the nearest of its sizes (the smaller of two as
+near), so the web UI and `modify` can store any integer and a job never
+fails over one; only the chosen screen's size is read. Only the calibrated
+sizes were ever judged, and only AM45's 4 on paper; the others print with
+the same calibration, and a smaller cell, with more boundary per dot,
+prints darker. That is deliberate: the app's ink calibration page prints
+with the chosen screen at the chosen size, and the ink levels are how a
+person corrects it.
+
+The ink curve (`InkCurve` in `halftone.h`) is the **user's preference, not
+a calibration**: x → saturation · x^g through 50 % → mid point, composed
+*before* the dot transfer table, so the darkness model and the screen's ink
+limit still apply on top. Its two points are in tenths of a percent
+(`kInkScale` = 1000), since the app's sliders move in half percents; the
+attributes got new names with that unit, `ink-mid-point` and
+`ink-saturation-point`, so that no stored value of the percent-based
+`ink-midpoint`/`ink-maximum` they replaced (never released) can be read as
+tenths. Its defaults are the exact identity (`ink_curve_lut` short-circuits
+them), which is what keeps an untouched printer byte-identical to the
+calibration. PAPPL can't tie the mid point's range to the saturation
+point, so a mid point at or above it can be stored; `drawable_ink_curve()`
+turns it into a straight line to the saturation point, in the daemon and
+the filter alike. Never use it to fix a darkness problem: that is
+the suppression length, measured on paper. The toner-save flags only choose
+what PJL says — see "ECONOMODE is not an input to the darkness model".
+
+Through 1.1.x each style was its own build and its own `.pkg`. No released
+binary names `print-style`, and each names only the screen it was built
+with, so the installers (the pkg `preinstall` and `_privileged-install.sh`)
+take a binary without `print-style` as one of those: `grep -a` finding
+`AM45` and not `Atkinson` makes it Newspaper, and anything else Pencil,
+the only screen before AM45. They store `newspaper` or `pencil` as the
+default once the printer exists. A current binary names `print-style`, and
+keeps its style in PAPPL's state.
 
 The driver version is `project(sisterhl2030 VERSION …)` in `CMakeLists.txt`
 plus the git sha (`1.1.1+abc1234def56`). The `sister_version` target checks HEAD
@@ -113,24 +196,17 @@ Versioning is semver (`MAJOR.MINOR.PATCH`). 1.0.0 ended the beta, so a
 change that breaks how an existing install is driven now costs a major bump
 rather than a minor one. To cut a release: bump `project(sisterhl2030 VERSION …)` in
 `CMakeLists.txt`, update this file if the example version string above is
-now stale, rebuild the four packages with
+now stale, rebuild the three packages with
 `Scripts/build_distribution_packages.sh` (it compiles `sister-printer-app`
-once per halftone screen and per architecture -- see "Two print styles" in
-README.md),
+once per architecture and joins them with `lipo`, and builds the app; see
+"The app"),
 commit, then tag the commit `vMAJOR.MINOR.PATCH` (e.g. `v0.9.2`) with
-`git tag`. The tag is what `gh release create` attaches the four `.pkg`
+`git tag`. The tag is what `gh release create` attaches the three `.pkg`
 files from `distrib/` to.
 Release notes are user-facing only — what changed for someone printing to
 the HL-2030, in short bullet-point prose — never internal detail like
 tests, CI, or documentation changes. Do not hard-wrap the notes: each
-bullet is a single line and GitHub wraps it. Every notes body ends with
-this centred image after the bullets, unchanged from v0.9.4:
-
-```html
-<p align="center">
-  <img width="700" src="https://github.com/user-attachments/assets/4c6299c5-f93c-40eb-9437-ab7a0e89196a" />
-</p>
-```
+bullet is a single line and GitHub wraps it.
 
 ## Runtime architecture
 
@@ -139,7 +215,7 @@ The driver is a PAPPL printer application. It owns the USB device end to end:
 ```
 app / CUPS queue "Brother_HL_2030_series" (ipp://localhost:8631/ipp/print)
     → sister-printer-app  (LaunchDaemon com.ruinelson.sisterhl2030.printer, port 8631)
-        rasterize → sRGB → luma → Atkinson → mode 1030 → USB
+        rasterize → sRGB → luma → the print-style's screen → mode 1030 → USB
     → PJL status on the same device for toner and drum
 ```
 
@@ -148,8 +224,42 @@ Everything lives in `/Library/Printers/SisterHL2030/`: `sister-printer-app`,
 `/private/var/lib/sister-printer-app.state` when running as root. Logs go to
 `/Library/Logs/SisterHL2030.log`. The app serves its own web UI on port 8631
 and advertises `_ipp._tcp` with the `_print,_universal` subtypes, which is what
-makes AirPrint work; the Bonjour name is set to "Brother HL-2030" from
-`status_cb`, since an IPP printer name cannot contain spaces.
+makes AirPrint work. A new printer's Bonjour name is set to "Brother HL-2030"
+from `status_cb`, since an IPP printer name cannot contain spaces; after that
+the name is the user's (see "The AirPrint name" below).
+
+### The AirPrint name
+
+**It is PAPPL's own `printer-dns-sd-name`, not a vendor attribute,** and an
+empty one turns AirPrint off: PAPPL announces a printer under its name and
+announces nothing without one, which is what PAPPL's own web UI already does
+with an empty name on the printer's configuration page. Upstream accepts it
+only on Create-Printer, so `patch_pappl_idle.cmake` makes it settable with
+Set-Printer-Attributes (at most 63 bytes, a DNS-SD instance name; an
+unchanged name is not announced again) and with `modify -o
+printer-dns-sd-name=…`, and saves no name as a bare `DNSSDName` line, which
+the loader reads as none. Without that last part a printer with AirPrint off
+comes back on at every restart, announced under its IPP name, since a printer
+loaded without the line keeps the one it was created with.
+
+`status_cb` names a printer only while it is still announced under its IPP
+name, which is to say never named. It used to assert "Brother HL-2030" about
+once a second, which undid every name the user chose, every "off", and
+PAPPL's own `"<name> (…)"` renames after a collision within a second. A name
+the user sets equal to the IPP name ("Brother_HL_2030") is therefore taken as
+never named. The event callback cannot apply a setting either: PAPPL calls it
+with the printer locked, and `papplPrinterSetDNSSDName` would wait on that
+lock for ever.
+
+The app reads and sends it as two settings, `airPrint` and `airPrintName`,
+sends it only when it changes (re-announcing a name takes the printer off
+the network for a moment), and checks it from the network with an
+`NWBrowser` on `_ipp._tcp`, as AirPrint clients look. That browse needs Local
+Network access, so `Distribute.yaml` gives the app
+`NSLocalNetworkUsageDescription` and `NSBonjourServices`; macOS asks the user
+the first time the AirPrint section shows. A debug build run outside its
+bundle has neither key and may be refused. Renaming changes what other
+devices show, not this Mac's CUPS queue, whose name needs an administrator.
 
 The **ippeveprinter façade is retired**. `sister-ipp-command`,
 `printer-attrs.conf`, the `device-uri` file, the `usb.lock` flock and the
@@ -260,8 +370,20 @@ python3 Scripts/_fake_printer.py 9199 --toner=low &
   way out and `MADV_FREE_REUSE` on the way in. Both halves matter — skipping
   the REUSE corrupts nothing, but the process then under-reports its own
   footprint by a whole page buffer while it holds one, which is how this
-  stayed invisible. Measure with `footprint <pid>`, not `ps` RSS: the released
+  stayed invisible. Sunflower's seed index scales with the page too, so it
+  is held in page buffers as well. Measure with `footprint <pid>`, not `ps` RSS: the released
   pages stay in RSS, clean and reclaimable, until the kernel wants them.
+- **`sister-printer-app modify -u` takes the printer's URI, not the
+  system's.** With `-u` the CLI addresses exactly that URI and ignores `-d`,
+  so `-u ipp://localhost:8631/ -d Brother_HL_2030` changes nothing; use
+  `-u ipp://localhost:8631/ipp/print/Brother_HL_2030`. Upstream (still in
+  1.4.13) also puts `printer-uri` in the wrong IPP group for
+  `modify`/`pause`/`resume`, so every `-u` form fails with "Unsupported
+  printer-uri uri value" —
+  `patch_pappl_idle.cmake` fixes that. `modify -v` cannot work at all, with
+  any URI: PAPPL accepts `smi55357-device-uri` only on Create-Printer
+  (`printer-ipp.c`), so the installers' `modify … -v` refresh is a no-op
+  that fails behind `|| true`.
 - `papplMainloop`'s `footer_html` argument is **not** optional. Pass null and
   every web page segfaults the daemon inside `papplClientHTMLFooter`.
 - `papplLogJob` implements its own printf subset; `%zu` crashes it.
@@ -331,16 +453,27 @@ python3 Scripts/_fake_printer.py 9199 --toner=low &
   the halftone. The old `kAtkinsonEconomodeGain` was never measured anyway —
   it was the ratio of the two hand-tuned gains this model replaced. Don't
   reintroduce it.
-- **The two screens are calibrated separately and must stay that way.**
+- **The screens are calibrated separately and must stay that way.**
   `kAtkinsonSuppressionUm`/`kAtkinsonDensity`/`kAtkinsonMaxToner*` and
-  the `kAm45*` equivalents are independent sets
-  in `halftone.h`; `active_screen()` picks one at compile time. AM45 was
+  the `kAm45*`, `kFloydSteinberg*`, `kBayer*` and `kSunflower*` equivalents are independent
+  sets in `halftone.h`; `screen_for_style()` picks one per job. AM45 was
   judged right on paper as it is, so its numbers make `dot_transfer_lut()`
   short-circuit to an exact identity — a real calibration result, not a
   placeholder. `test_encoder` asserts that identity on every grid, so editing
   the Atkinson numbers can never move an AM45
-  pixel. Don't merge the two sets back together, and don't "fix" AM45 by
-  copying Atkinson's numbers over.
+  pixel. Don't merge the sets back together, and don't "fix" AM45 by
+  copying Atkinson's numbers over. Floyd-Steinberg and Bayer were never
+  measured: their dots are dispersed like Atkinson's, and the suppression
+  length is the engine's rather than a screen's, so they start from the
+  same measured 58.4 µm, as constants of their own, linearized against
+  their own flat-field response and uncapped. Measure them with the sheet
+  before trusting their darkness more than that. Sunflower was not
+  measured with the sheet, but judged on paper by eye, as AM45 was, and it
+  printed best of the five as it is. Its dots are clustered like AM45's, as
+  many to the inch at its calibrated spacing, and the screen is linear by
+  construction (its thresholds are its own distance distribution), so it
+  started from AM45's calibration, no correction at all, and that is now a
+  result; `test_encoder` asserts its identity on every grid as well.
 - **Ink limit is intent, not physics.** `kAtkinsonMaxTonerDraftNormal` (80 %)
   and `kAtkinsonMaxTonerFine` (90 %) clip the top of the transfer table, so
   even a nominal 255 dithers rather than printing a flat solid. They are keyed
@@ -355,9 +488,10 @@ python3 Scripts/_fake_printer.py 9199 --toner=low &
   PJL/PCL envelope and drives banding (flush every 128 lines or when a band
   would exceed 16 384 payload bytes); `line.cc` packs a scanline (white / absolute
   / delta-vs-previous with substitute and repeat edits); `block.h` is the band
-  buffer; `halftone.cc` is serpentine Atkinson dithering, the AM45 45°
-  clustered-dot ordered dither, the colorspace → toner curves, and the
-  600→300 box downsample.
+  buffer; `halftone.cc` is serpentine Atkinson and Floyd-Steinberg error
+  diffusion, the AM45 45° clustered-dot and Bayer ordered dithers, the
+  Sunflower clustered dots on a Vogel spiral, the colorspace → toner
+  curves, and the 600→300 box downsample.
 - `src/cups/rastertosisterhl2030.cpp` — the only CUPS-linked code. Reads
   `cups_page_header2_t`, maps colorspaces, resolves quality → `PageParams`.
 - `src/status/` — PJL parsing (`pjl.cc`, pure, unit-tested) split from IOKit USB
@@ -367,9 +501,79 @@ python3 Scripts/_fake_printer.py 9199 --toner=low &
   printing), `sister-status`.
 
 Quality mapping lives in `requested_resolution()` in the filter and
-`write_page_header()` in `job.cc`: draft = 300 dpi + ECONOMODE ON, normal =
-600 dpi + ECONOMODE ON, high = `RAS1200MODE = TRUE` with `RESOLUTION = 600`
-and ECONOMODE OFF.
+`write_page_header()` in `job.cc`: draft = 300 dpi, normal = 600 dpi, high =
+`RAS1200MODE = TRUE` with `RESOLUTION = 600`. ECONOMODE follows the
+`toner-save-*` settings, by default ON for draft and normal and OFF for high.
+
+## The app
+
+`App/` is the Sister HL2030 app, a SwiftDuet (macOS 12.3) package with a
+Vite/React-TS page in a static cassette; `App/README.md` has its layout and
+`App/Scripts/README.md` its scripts. It **never runs as root and never
+installs anything**: it reads `/Library/Printers/SisterHL2030/VERSION`, and
+reads and writes the ten settings and the AirPrint name over IPP on `127.0.0.1:8631` with its own
+small encoder (`App/Sources/SisterHL2030/Model/IPP.swift`), which PAPPL
+accepts from any local user without authentication.
+
+**The app links the driver's encoder.** `src/Package.swift` makes
+`src/encoder` a Swift package, `SisterEncoder`, from the same sources CMake
+builds into `sisterhl2030_encoder` (both static). Swift reaches it through a
+small C interface, `src/encoder/include/sister_encoder.h`, which lists the
+styles from `kScreens` with their size settings and which one is the
+recommended default, describes a size, gives
+the grey-to-toner table, and dithers an RGB image through `dither()`. The package sits at `src/`, not
+in `encoder/`, because the sources include each other as `encoder/…`. With
+it the app draws each style's sample live (`Dithering.swift`): the test
+target, which `App/Scripts/BuildFrontend.py` scales to 800 × 560 into the
+app's one resource, dithered at the chosen size without the transfer curve,
+one pixel per dot. Each style with a size setting gets a ruler under its
+sample, and the settings keep every style's size in one dictionary keyed by
+its attribute (`PrinterSettings.sizes`). A new algorithm in the encoder
+therefore appears in the app, title, ruler and sample, with no app change. It also prints the ink
+calibration page (`CalibrationPage.swift`), which the user reads the ink
+levels off: a greyscale PNG it draws, 41 patches of 1.5 cm at ink levels
+every 2.5 % from 0 % to 100 %, in six rows of seven, sent with Print-Job.
+The job carries its own attributes: the dithering, its size and
+Normal's toner saving being edited, saved or not, and the straight ink line
+(50/100) whatever the ink levels, so the defaults are left alone. Each
+patch's grey is the one the linked encoder's `device_gray_to_toner` turns
+into the toner nearest its ink level. Installing and removing
+stay the packages' job: `InstallSisterDrivers.pkg` has a second component,
+`com.ruinelson.sisterhl2030.pkg.app`, that puts the app in `/Applications`,
+and the uninstall scripts delete it. The distribution selects that
+component only on macOS 12.3 or later, so the driver still installs from 11.
+12.3 rather than SwiftDuet's own 12.0 because the page needs `<dialog>`,
+which macOS 12's WebKit gained in 12.3; Vite builds the page for that
+WebKit (`build.target` is `safari15.4`), so a newer CSS or JS feature is
+lowered or must be spelled out, as the dialog backdrop's `color-mix()` was.
+The app keeps to macOS 12's APIs too: time is `TimeInterval`, not
+`Duration`, which is macOS 13.
+Its component plist sets `BundleIsRelocatable` to false; without that,
+Installer.app "upgrades" any other copy of the bundle it finds on the disk
+and leaves `/Applications` empty.
+
+`Scripts/build_distribution_packages.sh` builds the app universal with
+`sdbundler`, from a copy of `App/Distribute.yaml` whose `Version` is the
+driver's (`#GitTag` would read the previous release, since packages are
+built before the tag), and signs it with the binaries' identity. So the
+packaging script now also needs `sdgen`, `sdcassette`, `sdbundler` and
+`npm` on the `PATH`, and it rewrites
+`App/Sources/SDBundlerMailbox/AppIdentity.swift` with that version. That
+file is not committed, since its version carries the commit; when it is
+missing, `App/Scripts/BuildFrontend.py` writes a stand-in so a clone
+compiles. It
+deletes `App/.bundlerBuild` first, so a release builds the app from
+nothing, and refuses an app whose resources are anything but its one
+`test_target.png`.
+
+The app treats a daemon whose answer lacks any of the ten `xxx-default`
+attributes as too old for the settings, rather than showing defaults it
+doesn't have and failing to save them. `swift test`
+in `App/` starts `build/sister-printer-app` on a free port, with its state
+in a temporary directory, and round-trips all ten settings and the
+AirPrint name, off and renamed, through the app's client; it skips that
+suite until the driver is built with
+`SISTER_WITH_PAPPL`.
 
 ## Calibrating darkness
 
@@ -449,7 +653,7 @@ by hand takes `sudo`, and most of them take an argument the caller normally
 supplies: `icon`, `restart-ipp` and `update-filter` want the repository root
 (`sudo bash Scripts/_privileged-update-filter.sh "$PWD"`) and answer
 `Internal use: … ROOT` with exit 2 without it; `install` wants
-`ROOT QUEUE USB_URI`; `create-queue` and `sister-uninstall` take a queue name
+`ROOT QUEUE USB_URI [STYLE]`; `create-queue` and `sister-uninstall` take a queue name
 that defaults to `Brother_HL_2030_series`; `uninstall` takes none.
 `Scripts/*.sh` without the `_privileged-` prefix are the novice-facing entry
 points (`Install Sister HL2030.sh`, `Uninstall Sister HL2030.sh`,
@@ -514,6 +718,8 @@ output is English whatever the user's locale is.
   macOS discovers first. A queue left on a `dnssd://` URI *and* shared is the
   bad case: CUPS advertises it back on Bonjour, the URI resolves into that copy
   of itself, and jobs hang on "looking for the printer" — which also starves
-  the queue of `marker-*`, so Supply Levels goes blank.
+  the queue of `marker-*`, so Supply Levels goes blank. The glob only knows
+  the default AirPrint name; a printer the user renamed is discovered under
+  the new one.
 - Commit messages in this repo are a single imperative sentence ending in a
   period ("Map print quality to resolution and toner save.").

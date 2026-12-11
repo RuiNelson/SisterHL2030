@@ -1,0 +1,4 @@
+# What Vite compiles from FrontendSource, which Scripts/Run.py packs into the cassette. Ignores everything, so that the
+# directory stays empty.
+*
+!.gitignore

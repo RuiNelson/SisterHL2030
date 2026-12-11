@@ -62,10 +62,11 @@ function(sister_strip tgt)
     COMMENT "Stripping ${tgt}")
 endfunction()
 
-add_library(sisterhl2030_encoder
+add_library(sisterhl2030_encoder STATIC
   src/encoder/job.cc
   src/encoder/line.cc
   src/encoder/halftone.cc
+  src/encoder/sister_encoder.cc
 )
 target_include_directories(sisterhl2030_encoder PUBLIC src)
 target_compile_options(sisterhl2030_encoder PRIVATE
@@ -73,18 +74,15 @@ target_compile_options(sisterhl2030_encoder PRIVATE
 )
 sister_compile_small(sisterhl2030_encoder)
 
-# Which screen sister-printer-app and rastertosisterhl2030 actually print
-# with. AM45 is still unverified on hardware (see halftone.h); ATKINSON stays
-# the default so a plain configure never changes shipping output.
-set(SISTER_HALFTONE_SCREEN "ATKINSON" CACHE STRING
-    "Production halftone screen: ATKINSON or AM45")
-set_property(CACHE SISTER_HALFTONE_SCREEN PROPERTY STRINGS ATKINSON AM45)
-if(NOT SISTER_HALFTONE_SCREEN MATCHES "^(ATKINSON|AM45)$")
-  message(FATAL_ERROR
-    "SISTER_HALFTONE_SCREEN must be ATKINSON or AM45, got '${SISTER_HALFTONE_SCREEN}'")
-endif()
-if(SISTER_HALFTONE_SCREEN STREQUAL "AM45")
-  target_compile_definitions(sisterhl2030_encoder PUBLIC SISTERHL2030_HALFTONE_AM45=1)
+# The halftone screen is no longer a build option: both are compiled in, and
+# sister-printer-app picks one per job from its print-style attribute (see
+# kScreens in src/encoder/halftone.h). Drop the old cache entry so an existing
+# build tree says so once instead of silently ignoring it.
+if(DEFINED CACHE{SISTER_HALFTONE_SCREEN})
+  message(WARNING
+    "SISTER_HALFTONE_SCREEN is gone: one build prints both styles, chosen per "
+    "job by print-style (pencil or newspaper). Removing it from the cache.")
+  unset(SISTER_HALFTONE_SCREEN CACHE)
 endif()
 
 add_executable(sister-rawtobr src/tools/rawtobr.cpp)
@@ -147,15 +145,16 @@ if(SISTER_WITH_PAPPL)
   endif()
   set(PAPPL_ARCH ${CMAKE_OSX_ARCHITECTURES})
 
-  set(PAPPL_VERSION 1.4.12)
-  set(PAPPL_SHA256 1684c4e06446e9f7d93a39729fa0ba56f07a4007560080fdad7d0e2076a3615f)
+  set(PAPPL_VERSION 1.4.13)
+  set(PAPPL_SHA256 f8d955949dfe7f9377e65df7f280df6789d8a5c0ac3566ce346dfc2fd1cbc79e)
   set(PAPPL_PREFIX ${CMAKE_BINARY_DIR}/pappl)
   set(PAPPL_PC ${PAPPL_PREFIX}/lib/pkgconfig/pappl.pc)
   # Bump when cmake/patch_pappl_idle.cmake or the configure line changes so
   # the next cmake run rebuilds libpappl instead of reusing a fat/AppKit build.
-  # The architecture is part of the value, so re-pointing a build tree at the
-  # other one rebuilds it too.
-  set(PAPPL_STAMP_VALUE "text-8-${PAPPL_ARCH}-macos${CMAKE_OSX_DEPLOYMENT_TARGET}")
+  # The version and the architecture are part of the value, so bumping
+  # PAPPL_VERSION or re-pointing a build tree at the other architecture
+  # rebuilds it too.
+  set(PAPPL_STAMP_VALUE "text-11-${PAPPL_VERSION}-${PAPPL_ARCH}-macos${CMAKE_OSX_DEPLOYMENT_TARGET}")
   set(PAPPL_STAMP ${PAPPL_PREFIX}/.sister-pappl-stamp)
 
   set(_pappl_stamp_now "")
@@ -343,7 +342,9 @@ if(SISTER_WITH_PAPPL)
   add_test(NAME pappl_features
     COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/test_pappl_features.py
             $<TARGET_FILE:sister-printer-app>)
-  set_tests_properties(pappl_features PROPERTIES TIMEOUT 120)
+  # About 25 print jobs, a few seconds each: every quality, every style and
+  # each style's sizes, and the other settings.
+  set_tests_properties(pappl_features PROPERTIES TIMEOUT 300)
   add_test(NAME pappl_regressions
     COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/test_pappl_regressions.py
             $<TARGET_FILE:sister-printer-app> $<TARGET_FILE:write_test_raster>)

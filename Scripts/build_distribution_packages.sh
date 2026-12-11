@@ -1,13 +1,16 @@
 #!/bin/bash
-# Build the four .pkg installers in distrib/:
-#   InstallSisterDrivers.NewspaperStyle.pkg - native universal (arm64 +
-#                                             x86_64) driver, AM45
-#                                             (clustered-dot) halftone
-#   InstallSisterDrivers.PencilStyle.pkg    - native universal driver,
-#                                             Atkinson (error-diffusion)
-#                                             halftone
-#   UninstallSisterDrivers.pkg  - removes either one
+# Build the three .pkg installers in distrib/:
+#   InstallSisterDrivers.pkg    - native universal (arm64 + x86_64) driver,
+#                                 and the Sister HL2030 app in /Applications
+#   UninstallSisterDrivers.pkg  - removes it
 #   UninstallBrotherDrivers.pkg - removes the official Intel Brother package
+#
+# There is one install package, not one per halftone style: every style is
+# in every build, and the printer application picks one per job from its
+# print-style attribute (Sunflower by default; any other from the app or the
+# web UI's Printing Defaults page). Its preinstall carries an earlier
+# install's style over as that default: Newspaper as Halftone, Pencil as
+# Atkinson.
 #
 # Every binary is built once per architecture in its own tree under
 # distrib/build-<arch> and the thin results are joined with lipo, so one .pkg
@@ -26,14 +29,15 @@
 # install and run on the build Mac via a Gatekeeper bypass, but only the
 # signed + notarized ones can be handed out to other people.
 #
-# The two install packages are alternate builds of the same underlying
-# package -- same pkgbuild identifier, same install location -- so running
-# one after the other just switches which halftone screen this Mac's copy
-# uses, and a single UninstallSisterDrivers.pkg removes either one. Each
-# gets its own distribution package with a localized welcome pane
-# (resources-install/*.lproj); every language now gets the style-specific
-# callout sentence, translated per locale via Scripts/apply_halftone_notes.py
-# and distrib/halftone_notes.json (see the HALFTONE_NOTE substitution below).
+# The install package gets a distribution wrapper with a localized welcome
+# pane (resources-install/*.lproj), so Installer.app shows it first in the
+# user's language. It holds two components: the driver, and the Sister
+# HL2030 app (App/), which changes the driver's settings with no
+# administrator. The app needs macOS 12.3, whose WebKit is the first of
+# macOS 12 that its page runs in, so the distribution installs it only
+# there; the driver still runs from macOS 11.
+# Building the app needs SwiftDuet's tools (sdgen, sdcassette, sdbundler) and
+# Node.js on the PATH: see App/README.md.
 #
 # Not a novice-facing script: run it by hand from a Terminal to produce
 # the packages that get handed out. Signing identities and the notarization
@@ -237,8 +241,8 @@ done
 
 # Configure + build one target for one architecture in its own tree.
 # $1 arch, $2 target, then any extra -D flags. --clean-first on every build:
-# see the halftone note in the loop below, and it is also the safe choice
-# when a tree is reused across runs.
+# the trees are reused across runs, and a release must not ship an object
+# file left over from some earlier configuration.
 build_arch() {
   local a="$1" target="$2"; shift 2
   arch_run "$a" cmake -S "$ROOT" -B "$DISTRIB/build-$a" \
@@ -268,11 +272,10 @@ lipo_arches() {
   echo "$name: $(lipo -archs "$out")"
 }
 
-# sister-printer-app is built once per halftone screen below -- that is the
-# whole point of this script. sister-status never links the encoder library,
-# so the screen switch cannot affect it; build it once here rather than
-# twice inside the loop.
-echo "Building sister-status ($VERSION, shared by both halftone variants; $ARCHS)…"
+# One target per build_arch call, and each one's output is lipo'd before the
+# next call: --clean-first wipes the whole tree, so the second build would
+# delete the first one's binary.
+echo "Building sister-status ($VERSION; $ARCHS)…"
 cd "$ROOT"
 for a in $ARCHS; do
   build_arch "$a" sister-status
@@ -322,92 +325,118 @@ chmod 644 "$PAYLOAD/icon.png" "$PAYLOAD/.sister.icns"
 rm -rf "$icon_tmp"
 trap - EXIT
 
-# Two builds of sister-printer-app, one per halftone screen. sister-status,
-# the icons and the LaunchDaemon plist above are identical either way and
-# already sit in $PAYLOAD. Same pkgbuild --identifier both times on purpose:
-# these are alternate builds of the same package (same files, same install
-# location), not two different products, so switching styles is an ordinary
-# reinstall over the previous one rather than two receipts fighting over
-# the same paths.
-variant_screen=(AM45 ATKINSON)
-# Dots, not parentheses: GitHub release assets rewrite "(Foo)" to ".Foo",
-# so these names have to match what the Releases page actually shows.
-variant_suffix=(".NewspaperStyle" ".PencilStyle")
-variant_title=("Sister HL-2030 — Newspaper Style (clustered-dot halftone)" "Sister HL-2030 — Pencil Style (Atkinson halftone)")
-variant_note=(
-  "This build prints shaded areas with the <b>Newspaper-style</b> halftone screen: a crisp, evenly-spaced dot pattern, the way a newspaper photo looks up close."
-  "This build prints shaded areas with the <b>Atkinson (Pencil-style)</b> halftone: a soft, scattered texture, the way pencil shading looks up close."
-)
-install_pkg_names=()
-
-for i in "${!variant_screen[@]}"; do
-  screen="${variant_screen[$i]}"
-  suffix="${variant_suffix[$i]}"
-  title="${variant_title[$i]}"
-  note="${variant_note[$i]}"
-  pkg_name="InstallSisterDrivers${suffix}"
-  install_pkg_names+=("$pkg_name")
-
-  echo
-  echo "=== $pkg_name: compiling sister-printer-app with SISTER_HALFTONE_SCREEN=$screen ==="
-  # --clean-first (in build_arch): reconfiguring the same tree only changes
-  # a compile *definition*, and a fast reconfigure+build can land in the same
-  # filesystem-mtime tick, in which case make sees nothing to rebuild and
-  # silently keeps the previous screen (see CLAUDE.md's "Traps that cost
-  # real time here"). This is exactly that risk, twice per run, so it is
-  # not optional here.
-  for a in $ARCHS; do
-    build_arch "$a" sister-printer-app -DSISTER_HALFTONE_SCREEN="$screen"
-  done
-
-  lipo_arches sister-printer-app "$PAYLOAD/sister-printer-app"
-  chmod 755 "$PAYLOAD/sister-printer-app"
-  if [ "$SIGNED" = 1 ]; then
-    echo "Signing sister-printer-app for notarization…"
-  else
-    echo "Ad-hoc signing sister-printer-app (unsigned build)…"
-  fi
-  sign_binary "$PAYLOAD/sister-printer-app"
-
-  echo "Building the install component ($VERSION)…"
-  pkgbuild_signed \
-    --root "$DISTRIB/root-install" \
-    --identifier com.ruinelson.sisterhl2030.pkg.install \
-    --version "$VERSION" \
-    --install-location / \
-    --scripts "$DISTRIB/scripts-install" \
-    "$DISTRIB/component-install.pkg"
-
-  # Wraps the component in a distribution package so Installer.app shows a
-  # welcome pane first (connect the printer, uninstall Brother's drivers,
-  # which halftone screen this build uses). The pane text is localized via
-  # .lproj folders, picked automatically to match the user's language; only
-  # en.lproj's copy is templated per variant (see the header comment).
-  echo "Building $pkg_name.pkg ($VERSION)…"
-  RES_BUILD="$DISTRIB/resources-install-build"
-  rm -rf "$RES_BUILD"
-  cp -R "$ROOT/distrib/resources-install" "$RES_BUILD"
-  # Bash substitution, not sed: the note text has closing HTML tags like
-  # </b>, and a literal / in the replacement collides with sed's own s/../..
-  # delimiter -- it fails with "bad flag in substitute command", silently
-  # leaving @HALFTONE_NOTE@ untouched in a signed, shipped installer.
-  # Substitute the style-specific halftone note in every localized welcome
-  # pane (en + all other languages), using the per-locale strings in
-  # distrib/halftone_notes.json.
-  python3 "$ROOT/Scripts/apply_halftone_notes.py" "$RES_BUILD" "$screen" "$ROOT/distrib/halftone_notes.json"
-
-  dist_xml="$(cat "$ROOT/distrib/distribution-install.xml.in")"
-  dist_xml="${dist_xml//@VERSION@/$VERSION}"
-  dist_xml="${dist_xml//@TITLE@/$title}"
-  printf '%s\n' "$dist_xml" > "$DISTRIB/distribution-install.xml"
-  productbuild_signed \
-    --distribution "$DISTRIB/distribution-install.xml" \
-    --package-path "$DISTRIB" \
-    --resources "$RES_BUILD" \
-    "$DISTRIB/$pkg_name.pkg"
-  notarize_and_staple "$DISTRIB/$pkg_name.pkg"
-  rm -rf "$RES_BUILD"
+echo "Building sister-printer-app ($VERSION; $ARCHS)…"
+for a in $ARCHS; do
+  build_arch "$a" sister-printer-app
 done
+
+lipo_arches sister-printer-app "$PAYLOAD/sister-printer-app"
+chmod 755 "$PAYLOAD/sister-printer-app"
+if [ "$SIGNED" = 1 ]; then
+  echo "Signing sister-printer-app for notarization…"
+else
+  echo "Ad-hoc signing sister-printer-app (unsigned build)…"
+fi
+sign_binary "$PAYLOAD/sister-printer-app"
+
+echo "Building the install component ($VERSION)…"
+pkgbuild_signed \
+  --root "$DISTRIB/root-install" \
+  --identifier com.ruinelson.sisterhl2030.pkg.install \
+  --version "$VERSION" \
+  --install-location / \
+  --scripts "$DISTRIB/scripts-install" \
+  "$DISTRIB/component-install.pkg"
+
+# The app, built universal by sdbundler with the driver's version, then
+# signed like the binaries above. It runs as the user who opens it and talks
+# to the daemon over IPP on 127.0.0.1, so nothing in it needs root.
+for tool in sdgen sdcassette sdbundler npm; do
+  if ! command -v "$tool" >/dev/null 2>&1; then
+    echo "$tool is not on the PATH. The Sister HL2030 app needs SwiftDuet's" >&2
+    echo "tools and Node.js to build: see App/README.md." >&2
+    exit 1
+  fi
+done
+echo "Building the Sister HL2030 app ($VERSION)…"
+APP_SRC="$ROOT/App"
+python3 "$APP_SRC/Scripts/BuildFrontend.py"
+sdcassette pack "$APP_SRC/Sources/Frontend" \
+  --output "$APP_SRC/Sources/FrontendCassette/Main.cassette" \
+  --c-source --name Main --force
+# The app's version is the driver's, not the last git tag that #GitTag would
+# read: a release builds its packages before it is tagged. The profile goes
+# beside the real one, since its paths are the package's.
+app_profile="$APP_SRC/.ReleaseDistribute.yaml"
+sed "s/^  Version: .*/  Version: \"$VERSION\"/" "$APP_SRC/Distribute.yaml" > "$app_profile"
+# A release builds the app from nothing. SwiftPM never deletes a resource
+# bundle once a target stops declaring resources, so a stale one in
+# .bundlerBuild once shipped inside the app, with the driver payload and the
+# root install script the app carried before it stopped installing.
+# sdbundler removes them itself from SwiftDuet 0.4.0; the release still
+# starts clean, and the check below still looks.
+rm -rf "$APP_SRC/.bundlerBuild"
+( cd "$APP_SRC" && sdbundler Package.swift .ReleaseDistribute.yaml -p Mac -o Distributables --force )
+rm -f "$app_profile"
+APP_ROOT="$DISTRIB/root-app"
+APP_PATH="$APP_ROOT/Applications/Sister HL2030.app"
+rm -rf "$APP_ROOT"
+mkdir -p "$APP_ROOT/Applications"
+ditto "$APP_SRC/Distributables/Sister HL2030.app" "$APP_PATH"
+# The app declares one resource, the image its dithering samples are made of,
+# so it carries exactly one resource bundle with exactly that in it.
+app_bundle="$APP_PATH/Contents/Resources/SisterHL2030_SisterHL2030.bundle"
+stray_bundles=$(find "$APP_PATH/Contents/Resources" -maxdepth 1 \( -name '*.bundle' -o -name '*.resources' \) \
+  ! -path "$app_bundle")
+stray_files=$(find "$app_bundle/Contents/Resources" -type f ! -name test_target.png 2>/dev/null)
+if [ -n "$stray_bundles" ] || [ -n "$stray_files" ] || [ ! -f "$app_bundle/Contents/Resources/test_target.png" ]; then
+  echo "The app's resources are not the one it declares, test_target.png:" >&2
+  echo "$stray_bundles$stray_files" >&2
+  exit 1
+fi
+if [ "$SIGNED" = 1 ]; then
+  echo "Signing the app for notarization…"
+else
+  echo "Ad-hoc signing the app (unsigned build)…"
+fi
+sign_binary "$APP_PATH"
+codesign --verify --strict "$APP_PATH"
+
+# Not relocatable: by default Installer.app looks for another copy of a
+# bundle with the same identifier anywhere on the disk and "upgrades" that
+# one instead, which would leave /Applications without the app.
+pkgbuild --analyze --root "$APP_ROOT" "$DISTRIB/component-app.plist" >/dev/null
+plutil -replace 0.BundleIsRelocatable -bool NO "$DISTRIB/component-app.plist"
+echo "Building the app component ($VERSION)…"
+pkgbuild_signed \
+  --root "$APP_ROOT" \
+  --component-plist "$DISTRIB/component-app.plist" \
+  --identifier com.ruinelson.sisterhl2030.pkg.app \
+  --version "$VERSION" \
+  --install-location / \
+  "$DISTRIB/component-app.pkg"
+
+# Wraps the components in a distribution package so Installer.app shows a
+# welcome pane first (connect the printer, uninstall Brother's drivers, the
+# two print styles), and installs the app only on macOS 12.3 or later. The
+# pane text is localized via .lproj folders, picked automatically to match
+# the user's language.
+echo "Building InstallSisterDrivers.pkg ($VERSION)…"
+dist_xml="$(cat "$ROOT/distrib/distribution-install.xml.in")"
+dist_xml="${dist_xml//@VERSION@/$VERSION}"
+dist_xml="${dist_xml//@TITLE@/Sister HL-2030}"
+printf '%s\n' "$dist_xml" > "$DISTRIB/distribution-install.xml"
+productbuild_signed \
+  --distribution "$DISTRIB/distribution-install.xml" \
+  --package-path "$DISTRIB" \
+  --resources "$ROOT/distrib/resources-install" \
+  "$DISTRIB/InstallSisterDrivers.pkg"
+notarize_and_staple "$DISTRIB/InstallSisterDrivers.pkg"
+
+# Retired with print-style: earlier releases built one installer per style.
+# Leaving them in distrib/ would let a stale one ride along to a release.
+rm -f "$DISTRIB/InstallSisterDrivers.NewspaperStyle.pkg" \
+      "$DISTRIB/InstallSisterDrivers.PencilStyle.pkg"
 
 echo "Building UninstallSisterDrivers.pkg ($VERSION)…"
 pkgbuild_signed \
@@ -430,7 +459,7 @@ notarize_and_staple "$DISTRIB/UninstallBrotherDrivers.pkg"
 echo
 if [ "$SIGNED" = 1 ] && [ "$NOTARIZE" = 1 ]; then
   echo "Verifying signatures and notarization…"
-  for pkg in "${install_pkg_names[@]}" UninstallSisterDrivers UninstallBrotherDrivers; do
+  for pkg in InstallSisterDrivers UninstallSisterDrivers UninstallBrotherDrivers; do
     echo "--- $pkg.pkg ---"
     pkgutil --check-signature "$DISTRIB/$pkg.pkg"
     spctl --assess --type install -vv "$DISTRIB/$pkg.pkg"
@@ -438,13 +467,13 @@ if [ "$SIGNED" = 1 ] && [ "$NOTARIZE" = 1 ]; then
 elif [ "$SIGNED" = 1 ]; then
   echo "Verifying signatures (signed but NOT notarized: spctl assessment is skipped,"
   echo "it only passes with a stapled notarization ticket)…"
-  for pkg in "${install_pkg_names[@]}" UninstallSisterDrivers UninstallBrotherDrivers; do
+  for pkg in InstallSisterDrivers UninstallSisterDrivers UninstallBrotherDrivers; do
     echo "--- $pkg.pkg ---"
     pkgutil --check-signature "$DISTRIB/$pkg.pkg"
   done
 else
   echo "Verifying package structure (unsigned build: no signature to assess)…"
-  for pkg in "${install_pkg_names[@]}" UninstallSisterDrivers UninstallBrotherDrivers; do
+  for pkg in InstallSisterDrivers UninstallSisterDrivers UninstallBrotherDrivers; do
     echo "--- $pkg.pkg ---"
     pkgutil --check-signature "$DISTRIB/$pkg.pkg" || true
   done

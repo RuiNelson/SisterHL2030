@@ -1,0 +1,477 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+
+/* The app's own layout on top of the Escritório SOHO design system (soho/): a frameless 900 × 640 window. The
+   design's Window asks for 960px and a 64px content margin; at this size the content keeps space-5 instead, the next
+   step down, so the tallest section, Print style, fits without scrolling. */
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--paper);
+  overflow: hidden;
+  cursor: default;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* The native window is the frame: it gives the corners and the shadow, so the page's window doesn't. */
+.app {
+  height: 100vh;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* The three lights of the title bar, drawn as the design system draws them, but as buttons. */
+.lights {
+  display: flex;
+  gap: var(--space-2);
+  margin-right: var(--space-5);
+}
+.lights > * {
+  box-sizing: border-box;
+  width: 12px;
+  height: 12px;
+  padding: 0;
+  border: 1.5px solid var(--ink-300);
+  border-radius: 6px;
+  background: transparent;
+}
+.lights > button {
+  cursor: pointer;
+}
+/* On hover each light takes the colour of what it does, in pastel: red to close, the post-it's yellow to minimise.
+   The third light, which does nothing, stays as it is. */
+.lights > button[aria-label='Close']:hover {
+  border-color: #e0857c;
+  background: #f6b8b1;
+}
+.lights > button[aria-label='Minimize']:hover {
+  border-color: var(--postit-edge);
+  background: var(--postit);
+}
+
+/* Sidebar entries are buttons rather than links, so they keep their clicks inside the drag region. */
+.soho-sidebar__item {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  text-shadow: inherit;
+}
+
+.soho-content {
+  position: relative;
+  padding: var(--space-5);
+}
+
+h1.doc-heading {
+  margin: 0 0 var(--space-4);
+  color: var(--ink-900);
+}
+
+.lead {
+  margin: 0 0 var(--space-5);
+  max-width: 480px;
+  font-size: 16px;
+  line-height: 28px;
+  color: var(--ink-500);
+}
+
+/* Status */
+.facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--space-1) var(--space-4);
+  margin: 0 0 var(--space-5);
+  line-height: 28px;
+}
+.facts dt {
+  font-size: 14px;
+  font-style: italic;
+  color: var(--ink-500);
+}
+.facts dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The toner and the drum, with Refresh beside them at the foot of the row. */
+.supplies {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-6);
+}
+.supplies > .soho-btn {
+  margin-left: auto;
+}
+.supplies .soho-percent {
+  max-width: 160px;
+}
+
+/* The toner's thumb, in the same box as the calendar page beside it (80 × 100) so the labels line up. */
+.verdict {
+  display: inline-flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  font-family: var(--font-serif);
+  color: var(--ink-900);
+  text-shadow: var(--print-bleed);
+}
+.verdict__hand {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 80px;
+  height: 100px;
+}
+.verdict__hand svg {
+  width: 64px;
+  height: 64px;
+  overflow: visible;
+  filter: drop-shadow(0 0 0.6px currentColor);
+}
+.verdict--red .verdict__hand {
+  color: var(--red-pen);
+}
+
+/* The design system's :disabled rule gives every button a hairline; a quiet button has none. */
+.soho-btn--quiet:disabled {
+  border-color: transparent;
+}
+
+.advice {
+  position: absolute;
+  top: var(--space-5);
+  right: var(--space-5);
+}
+
+/* Print style: the choice on the left, the chosen style's simulation on the right, on its own sheet of paper. It is
+   drawn pixel for pixel, never smoothed, since the dots are the point; its own white is the paper. */
+.style {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-4);
+}
+.style .soho-choice {
+  flex: 1;
+}
+.sample {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  width: 400px;
+}
+.sample__figure {
+  margin: 0;
+}
+.sample .soho-slider {
+  max-width: none;
+}
+
+/* The cell size as a ruler: a double-headed arrow along the cursor's travel, a mark every tenth of a step (longer at
+   the half, longest at each value) hanging from it, and the values numbered underneath. The scale is drawn behind
+   the range input, which keeps its paper tab and loses its highlighter. --end is the room each wedge takes; the
+   marks sit where the tab's centre lands, 6px (half the tab) in from either end of the input. */
+.ruler__body {
+  --end: 14px;
+  position: relative;
+  display: block;
+  padding: 0 var(--end) 14px;
+}
+.ruler .soho-slider__input {
+  position: relative;
+  display: block;
+}
+.ruler .soho-slider__input::-webkit-slider-runnable-track {
+  background: transparent;
+}
+.ruler .soho-slider__input::-moz-range-track,
+.ruler .soho-slider__input::-moz-range-progress {
+  background: transparent;
+}
+.ruler__scale {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.ruler__shaft {
+  position: absolute;
+  top: 20px;
+  left: 6px;
+  right: 6px;
+  height: 1px;
+  background: var(--ink-700);
+}
+.ruler__wedge {
+  position: absolute;
+  top: 16px;
+  width: 12px;
+  height: 9px;
+  fill: var(--ink-700);
+}
+.ruler__wedge--start {
+  left: 0;
+}
+.ruler__wedge--end {
+  right: 0;
+}
+.ruler__mark,
+.ruler__number {
+  position: absolute;
+  left: calc(var(--end) + 6px + (100% - 2 * var(--end) - 12px) * var(--at));
+  transform: translateX(-50%);
+}
+.ruler__mark {
+  top: 21px;
+  width: 1px;
+  height: 4px;
+  background: var(--ink-500);
+}
+.ruler__mark--half {
+  height: 7px;
+}
+.ruler__mark--whole {
+  height: 10px;
+  background: var(--ink-700);
+}
+.ruler__number {
+  top: 36px;
+  font-family: var(--font-serif);
+  font-size: 12px;
+  line-height: 14px;
+  color: var(--ink-500);
+  font-variant-numeric: tabular-nums;
+}
+.ruler__number.is-current {
+  color: var(--ink-900);
+  text-shadow: var(--print-bleed);
+}
+/* The recommended size's star sits centred under its number, so the number stays centred under its mark; a ruler
+   with a star keeps a line more below its numbers to hold it. */
+.ruler__body--starred {
+  padding-bottom: 26px;
+}
+.ruler__star {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  line-height: 12px;
+}
+/* The two samples sit on top of each other. Changing style is the ChoiceGroup's motion: the print that leaves fades
+   and lifts 8px away while the new one settles down into place, 260 ms, ease-out. */
+.sample__prints {
+  position: relative;
+  width: 400px;
+  height: 280px;
+  box-shadow: var(--paper-lift);
+}
+.sample__prints img {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 400px;
+  height: 280px;
+  image-rendering: pixelated;
+  opacity: 0;
+  transform: translateY(-8px);
+  transition:
+    opacity 200ms ease,
+    transform 260ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.sample__prints img.is-shown {
+  z-index: 1;
+  opacity: 1;
+  transform: none;
+  transition-delay: 60ms;
+}
+.sample__figure figcaption {
+  margin-top: var(--space-3);
+  font-size: 14px;
+  line-height: 18px;
+  font-style: italic;
+  color: var(--ink-500);
+}
+@media (prefers-reduced-motion: reduce) {
+  .sample__prints img { transition: none; }
+}
+
+/* Toner save */
+.checks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+/* AirPrint: what the printer is doing now, then, under a rule, the settings being edited. */
+.airprint__part {
+  max-width: 480px;
+}
+.airprint__part--settings {
+  margin-top: var(--space-5);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--rule);
+}
+.airprint__heading {
+  margin: 0 0 var(--space-2);
+  font-size: 14px;
+  line-height: 18px;
+  font-weight: normal;
+  font-style: italic;
+  color: var(--ink-500);
+}
+.airprint__status {
+  margin: 0;
+  font-size: 16px;
+  line-height: 28px;
+}
+.airprint__note {
+  margin: 0;
+  font-size: 14px;
+  font-style: italic;
+  color: var(--ink-500);
+}
+.airprint__name {
+  margin-top: var(--space-4);
+}
+
+/* Ink */
+.ink {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-5);
+}
+.sliders {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  width: 300px;
+}
+/* Reset and the calibration page, under the sliders and the curve. */
+.ink-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+}
+.ink-actions__note {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 14px;
+  line-height: 18px;
+  font-style: italic;
+  color: var(--ink-500);
+}
+
+.curve {
+  margin: 0;
+}
+.curve svg {
+  display: block;
+  overflow: visible;
+}
+.curve__grid line {
+  stroke: var(--ink-300);
+  stroke-width: 1;
+  stroke-linecap: round;
+  stroke-dasharray: 0 4;
+}
+.curve__ticks line,
+.curve__axes {
+  fill: none;
+  stroke: var(--ink-700);
+  stroke-width: 1;
+}
+.curve__arrowhead {
+  fill: none;
+  stroke: var(--ink-700);
+  stroke-width: 1.25;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.curve__scale text {
+  font-family: var(--font-serif);
+  font-size: 11px;
+  fill: var(--ink-500);
+  font-variant-numeric: tabular-nums;
+}
+.curve__title {
+  font-family: var(--font-serif);
+  font-size: 13px;
+  font-style: italic;
+  fill: var(--ink-500);
+}
+.curve__calibrated {
+  fill: none;
+  stroke: var(--ink-500);
+  stroke-width: 1;
+  stroke-dasharray: 4 4;
+}
+.curve__ink {
+  fill: none;
+  stroke: var(--ink-900);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 0 0.6px currentColor);
+}
+.curve__point {
+  fill: var(--ink-900);
+}
+
+/* A failure, in red pen, alone in its dialog. */
+.failure {
+  margin: 0;
+  color: var(--red-pen);
+}
+
+/* A dialog: a sheet laid over the window, which the rest of the window waits behind. */
+.dialog {
+  width: 440px;
+  max-width: calc(100vw - 2 * var(--space-5));
+  margin: auto;
+  padding: var(--space-5);
+  border: 0;
+  box-shadow: var(--window-lift);
+  font-family: var(--font-serif);
+  font-size: 16px;
+  line-height: 24px;
+}
+.dialog::backdrop {
+  /* --ink-900 at 20 %, spelled out: macOS 12's WebKit has no color-mix(), and its backdrops don't inherit the page's
+     custom properties either. */
+  background: rgba(31, 31, 31, 0.2);
+}
+@media (prefers-color-scheme: dark) {
+  .dialog::backdrop {
+    background: rgba(236, 235, 230, 0.2);
+  }
+}
+.dialog__title {
+  margin: 0 0 var(--space-3);
+}
+.dialog__body p {
+  margin: 0 0 var(--space-3);
+}
+.dialog__body .facts {
+  margin: 0 0 var(--space-3);
+}
+.dialog__note {
+  font-size: 14px;
+  line-height: 18px;
+  font-style: italic;
+  color: var(--ink-500);
+}
+.dialog__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+}

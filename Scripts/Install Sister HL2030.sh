@@ -91,46 +91,45 @@ fi
 echo "CMake and compiler found."
 echo
 
-echo "${c_bold}    Choosing a halftone screen…${c_reset}"
+echo "${c_bold}    Choosing a print style…${c_reset}"
 echo
-echo "SisterHL2030 can dither photos and shading two ways:"
-echo "  ${c_bold}FM${c_reset}  \"Pencil style\" — Atkinson error diffusion, dots scattered"
-echo "        individually. Soft and sketchy. The shipping default, and the"
-echo "        one whose darkness is calibrated against printed test sheets."
-echo "  ${c_bold}AM${c_reset}  \"Newspaper style\" — 45° clustered-dot ordered dither, dots"
-echo "        grouped into an even grid. Crisper on line art and small text,"
-echo "        with a more visible dot pattern on photos. Calibrated by eye on"
-echo "        paper as needing no darkness correction, so it is left exactly"
-echo "        as the screen renders it."
+echo "SisterHL2030 can print photos and shading five ways. All are always"
+echo "installed; this only picks the printer's default, which you can change"
+echo "any time in the Sister HL2030 app, or at http://localhost:8631/ under"
+echo "Printing Defaults."
+echo "  ${c_bold}SF${c_reset}  Sunflower ⭑ — recommended. Round dots grouped like a halftone's,"
+echo "        set out in spirals the way a sunflower sets out its seeds. The"
+echo "        default on a new install, and the one that printed best on paper."
+echo "  ${c_bold}FM${c_reset}  Atkinson — error diffusion, dots scattered individually. Soft"
+echo "        and sketchy, and the one whose darkness is calibrated against"
+echo "        printed test sheets."
+echo "  ${c_bold}AM${c_reset}  Halftone — 45° clustered-dot ordered dither, dots grouped into"
+echo "        an even grid. Crisp on line art and small text, with a more"
+echo "        visible dot pattern on photos."
+echo "Floyd-Steinberg and Bayer are there too, to choose later."
 echo
-halftone_cmake=""
-halftone_label=""
-while [[ -z "$halftone_cmake" ]]; do
-  read -r -p "Install which one? [FM/am] (default FM): " halftone_answer || true
-  halftone_answer="$(printf '%s' "$halftone_answer" | tr '[:lower:]' '[:upper:]')"
-  case "$halftone_answer" in
-    ""|FM) halftone_cmake="ATKINSON"; halftone_label="FM (Atkinson, Pencil style)" ;;
-    AM)    halftone_cmake="AM45";     halftone_label="45° clustered-dot, Newspaper style" ;;
-    *)     echo "Please type FM or AM." ;;
+print_style=""
+style_label=""
+while [[ -z "$print_style" ]]; do
+  read -r -p "Default style? [SF/FM/AM] (Enter keeps the current one): " style_answer || true
+  style_answer="$(printf '%s' "$style_answer" | tr '[:lower:]' '[:upper:]')"
+  case "$style_answer" in
+    "") print_style="-";         style_label="unchanged (Sunflower on a new install)" ;;
+    SF) print_style="sunflower"; style_label="Sunflower" ;;
+    FM) print_style="pencil";    style_label="Atkinson" ;;
+    AM) print_style="newspaper"; style_label="Halftone (45° clustered dot)" ;;
+    *)  echo "Please type SF, FM or AM, or press Enter." ;;
   esac
 done
-echo "${c_green}Using the ${halftone_label} screen.${c_reset}"
+echo "${c_green}Print style: ${style_label}.${c_reset}"
 echo
 
 echo "${c_bold}3/4  Compiling the printer application for this Mac…${c_reset}"
 echo "${c_dim}(the first build also downloads and builds PAPPL, a few minutes)${c_reset}"
 echo
 cd "$ROOT"
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DSISTER_WITH_PAPPL=ON \
-  -DSISTER_HALFTONE_SCREEN="$halftone_cmake"
-# --clean-first: switching SISTER_HALFTONE_SCREEN on an existing build/ only
-# changes a compile *definition*, and re-running configure immediately
-# before build can regenerate flags.make in the same filesystem-mtime tick
-# as the stale object file, so make sees nothing to rebuild and silently
-# keeps the previous screen. Forcing a clean of just these two targets costs
-# a few seconds (their dependencies are already built) and makes sure the
-# choice above always takes effect.
-cmake --build build --target sister-printer-app sister-status --clean-first -j
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DSISTER_WITH_PAPPL=ON
+cmake --build build --target sister-printer-app sister-status -j
 echo
 if ! file "$ROOT/build/sister-printer-app" | grep -q 'arm64\|x86_64\|executable'; then
   die "The build did not produce the printer application. See the messages above."
@@ -162,7 +161,7 @@ echo
 echo "${c_bold}4/4  Installing…${c_reset}"
 run_as_admin "$SCRIPT_DIR/_privileged-install.sh" \
   "SisterHL2030 needs permission to install the native HL-2030 driver." \
-  "$ROOT" "$queue" "${uri:--}"
+  "$ROOT" "$queue" "${uri:--}" "$print_style"
 
 echo
 if [[ ! -x "$SISTER_APP" ]]; then
@@ -232,7 +231,7 @@ echo "Printer application: $SISTER_APP"
 if [[ -x "$SISTER_APP" ]]; then
   echo "        $(file -b "$SISTER_APP")"
   echo "        version $("$SISTER_APP" --version 2>/dev/null || echo unknown)"
-  echo "        halftone screen: ${halftone_label}"
+  echo "        print style: ${style_label}"
 fi
 echo "To confirm this copy is the one running:  Scripts/Check Sister HL2030.sh"
 echo

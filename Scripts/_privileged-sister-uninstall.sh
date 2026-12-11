@@ -47,6 +47,8 @@ set +e
 
   rm -rf "$DEST"
   rm -f /private/var/lib/sister-printer-app.state
+  # The settings app that InstallSisterDrivers.pkg puts beside the driver.
+  rm -rf "/Applications/Sister HL2030.app"
   rm -f "/Library/Printers/PPDs/Contents/Resources/Sister HL-2030.ppd" \
         "/Library/Printers/PPDs/Contents/Resources/Sister HL-2030.gz"
   rm -f /etc/cups/ppd/localhost.ppd /etc/cups/ppd/HL_2030.ppd

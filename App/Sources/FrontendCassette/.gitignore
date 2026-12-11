@@ -1,0 +1,3 @@
+# What sdcassette generates: the cassette and the C file that embeds it. Neither is committed.
+*.cassette
+*.cassette.c

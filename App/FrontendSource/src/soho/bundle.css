@@ -1,0 +1,750 @@
+/* Escritório SOHO, components/bundle.css, as the design system publishes it, but for its first line:
+ * Permanent Marker comes from @fontsource/permanent-marker (main.tsx), bundled into the app, rather than from
+ * Google Fonts, so the app needs no network and tells no one when it opens. */
+
+/* Escritório SOHO — component styles. Every value comes from tokens.css.
+   Whitespace rule: when in doubt, take the next step up the spacing scale. */
+
+.soho-doc {
+  font-family: var(--font-serif);
+  font-size: 16px;
+  line-height: var(--line-pitch);
+  color: var(--ink-900);
+  text-shadow: var(--print-bleed);
+}
+.soho-doc p { margin: 0 0 var(--line-pitch); max-width: var(--content-max); }
+
+.soho-marker {
+  font-family: var(--font-marker);
+  text-shadow: var(--marker-bleed);
+  letter-spacing: 0.01em;
+}
+
+/* ---------- Paper ---------- */
+
+.soho-sheet {
+  position: relative;
+  background: var(--paper);
+  color: var(--ink-900);
+  padding: var(--space-6);
+  border-radius: var(--radius-0);
+  box-shadow: var(--paper-lift);
+}
+.soho-sheet--ruled {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0,
+    transparent calc(var(--line-pitch) - 1px),
+    var(--rule) calc(var(--line-pitch) - 1px),
+    var(--rule) var(--line-pitch)
+  );
+  background-position: 0 var(--space-6);
+}
+.soho-sheet > .soho-staple {
+  position: absolute;
+  top: var(--space-3);
+  left: var(--space-3);
+  transform: rotate(-38deg);
+}
+
+.soho-staple {
+  display: inline-block;
+  width: 30px;
+  height: 4px;
+  border-radius: var(--radius-wire);
+  background: linear-gradient(to bottom, var(--staple-shine) 0, var(--staple-shine) 35%, var(--staple) 36%, var(--staple) 100%);
+  box-shadow: var(--staple-drop);
+  vertical-align: middle;
+}
+.soho-staple--short { width: 20px; }
+
+.soho-postit {
+  position: relative;
+  display: inline-block;
+  box-sizing: border-box;
+  width: 208px;
+  min-height: 208px;
+  padding: calc(var(--space-4) + 12px) var(--space-4) var(--space-4);
+  background: linear-gradient(to bottom, var(--postit-edge) 0, var(--postit-edge) 12px, var(--postit) 12px);
+  color: var(--postit-ink);
+  border-radius: var(--radius-1);
+  box-shadow: var(--postit-curl);
+  font-family: var(--font-marker);
+  font-size: 22px;
+  line-height: 30px;
+  text-shadow: var(--marker-bleed);
+  transform: rotate(-2deg);
+}
+.soho-postit--right { transform: rotate(2.5deg); }
+.soho-postit--flat { transform: none; }
+.soho-postit--small { width: 152px; min-height: 152px; padding: calc(var(--space-3) + 12px) var(--space-3) var(--space-3); font-size: 17px; line-height: 24px; }
+
+/* ---------- Marking ---------- */
+
+.soho-hl {
+  color: inherit;
+  background: linear-gradient(176deg, transparent 0, transparent 14%, var(--highlight) 15%, var(--highlight) 86%, transparent 87%);
+  padding: 0 var(--space-1);
+  margin: 0 calc(var(--space-1) * -0.5);
+  border-radius: 0.25em 0.6em 0.3em 0.5em;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+.soho-stamp {
+  display: inline-block;
+  padding: var(--space-2) var(--space-3);
+  border: 3px solid var(--red-pen);
+  border-radius: var(--radius-1);
+  background: var(--red-pen-faint);
+  color: var(--red-pen);
+  font-family: var(--font-marker);
+  font-size: 28px;
+  line-height: 32px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  text-shadow: var(--marker-bleed);
+  transform: rotate(-6deg);
+}
+.soho-stamp--xl { font-size: 40px; line-height: 44px; border-width: 4px; }
+.soho-stamp--ink { color: var(--ink-700); border-color: var(--ink-700); background: transparent; }
+
+.soho-note {
+  font-family: var(--font-marker);
+  font-size: 17px;
+  line-height: 22px;
+  color: var(--red-pen);
+  text-shadow: var(--marker-bleed);
+  display: inline-block;
+  transform: rotate(-2deg);
+}
+.soho-strike {
+  text-decoration: line-through;
+  text-decoration-color: var(--red-pen);
+  text-decoration-thickness: 2px;
+}
+.soho-underline {
+  text-decoration: underline wavy var(--red-pen);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 5px;
+}
+.soho-red { color: var(--red-pen); }
+
+/* ---------- Documents ---------- */
+
+.soho-memo {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--font-serif);
+  color: var(--ink-900);
+  text-shadow: var(--print-bleed);
+}
+.soho-memo th {
+  width: 112px;
+  padding: var(--space-3) var(--space-4) var(--space-3) 0;
+  text-align: left;
+  vertical-align: baseline;
+  font-size: 11px;
+  line-height: 14px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-500);
+  text-shadow: var(--print-none);
+}
+.soho-memo td {
+  padding: var(--space-3) 0;
+  font-size: 16px;
+  line-height: 24px;
+  border-bottom: 1px solid var(--rule);
+}
+.soho-memo tr:first-child td,
+.soho-memo tr:first-child th { border-top: 2px solid var(--ink-900); }
+.soho-memo tr:last-child td,
+.soho-memo tr:last-child th { border-bottom: 2px solid var(--ink-900); }
+
+/* ---------- Desktop UI ---------- */
+
+.soho-ui {
+  font-family: var(--font-serif);
+  font-size: 15px;
+  line-height: 20px;
+  color: var(--ink-900);
+  text-shadow: var(--print-bleed);
+}
+.soho-ui :focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+
+/* Button */
+.soho-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  box-sizing: border-box;
+  height: var(--control-height);
+  min-width: 112px;
+  padding: 0 var(--space-4);
+  border: 1px solid var(--ink-700);
+  border-radius: var(--radius-1);
+  background: transparent;
+  color: var(--ink-900);
+  font: inherit;
+  font-family: var(--font-serif);
+  font-size: 15px;
+  text-shadow: var(--print-bleed);
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+.soho-btn:hover { background: var(--highlight); }
+.soho-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+.soho-btn--primary { background: var(--ink-900); border-color: var(--ink-900); color: var(--on-ink); }
+.soho-btn--primary:hover { background: var(--ink-700); border-color: var(--ink-700); }
+.soho-btn--quiet { border-color: transparent; text-decoration: underline; text-decoration-color: var(--ink-300); text-underline-offset: 5px; min-width: 0; padding: 0 var(--space-3); }
+.soho-btn--danger { border-color: var(--red-pen); color: var(--red-pen); }
+.soho-btn--danger:hover { background: var(--red-pen-faint); }
+.soho-btn:disabled { color: var(--ink-300); border-color: var(--rule); background: transparent; cursor: default; }
+
+/* Text field — a fill-in-the-blank form line */
+.soho-field { display: flex; flex-direction: column; gap: var(--space-2); max-width: 360px; }
+.soho-field__label {
+  font-size: 14px;
+  line-height: 18px;
+  font-style: italic;
+  color: var(--ink-500);
+}
+.soho-field__input {
+  box-sizing: border-box;
+  height: var(--control-height);
+  padding: 0 var(--space-1);
+  border: 0;
+  border-bottom: 1px solid var(--ink-500);
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink-900);
+  font-family: var(--font-serif);
+  font-size: 16px;
+  text-shadow: var(--print-bleed);
+}
+.soho-field__input::placeholder { color: var(--ink-500); font-style: italic; }
+.soho-field__input:focus { outline: none; border-bottom: 2px solid var(--focus); background: var(--paper-hover); }
+.soho-field__hint { font-size: 13px; line-height: 18px; font-style: italic; color: var(--ink-500); }
+.soho-field--error .soho-field__input { border-bottom: 2px solid var(--red-pen); }
+.soho-field--error .soho-field__hint { font-family: var(--font-marker); font-style: normal; font-size: 15px; color: var(--red-pen); text-shadow: var(--marker-bleed); }
+
+/* Checkbox — a box on a printed form, ticked by hand */
+.soho-check { display: inline-flex; align-items: center; gap: var(--space-3); cursor: pointer; min-height: var(--control-height); }
+.soho-check input {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  border: 1.5px solid var(--ink-700);
+  border-radius: var(--radius-0);
+  background: transparent;
+  cursor: pointer;
+}
+.soho-check input:checked::after {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: -6px;
+  width: 8px;
+  height: 18px;
+  border-right: 3px solid var(--ink-900);
+  border-bottom: 3px solid var(--ink-900);
+  border-radius: 0 0 2px 0;
+  transform: rotate(40deg);
+}
+.soho-check input:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+
+/* Window — the application frame */
+.soho-window {
+  display: grid;
+  grid-template-columns: var(--sidebar-width) 1fr;
+  grid-template-rows: var(--toolbar-height) 1fr;
+  background: var(--paper-sunk);
+  border-radius: var(--radius-1);
+  box-shadow: var(--window-lift);
+  overflow: hidden;
+}
+.soho-toolbar {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 0 var(--space-5) 0 var(--space-4);
+  background: var(--paper);
+  border-bottom: 1px solid var(--rule);
+}
+.soho-toolbar__title {
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 700;
+  color: var(--ink-900);
+  margin-right: auto;
+}
+.soho-toolbar__lights { display: flex; gap: var(--space-2); margin-right: var(--space-5); }
+.soho-toolbar__lights span { width: 12px; height: 12px; border-radius: 6px; border: 1.5px solid var(--ink-300); }
+.soho-content {
+  background: var(--paper);
+  padding: var(--space-6);
+  overflow: auto;
+}
+
+/* Sidebar — a drawer of folders */
+.soho-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  padding: var(--space-5) var(--space-3) var(--space-5) var(--space-4);
+  background: var(--paper-sunk);
+}
+.soho-sidebar__group { display: flex; flex-direction: column; gap: var(--space-1); }
+.soho-sidebar__heading {
+  padding: 0 var(--space-3) var(--space-2);
+  font-size: 14px;
+  line-height: 18px;
+  font-style: italic;
+  color: var(--ink-500);
+}
+.soho-sidebar__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--control-height);
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-1);
+  color: var(--ink-700);
+  text-decoration: none;
+  cursor: pointer;
+}
+.soho-sidebar__item:hover { background: var(--paper-hover); color: var(--ink-900); }
+.soho-sidebar__item[aria-current="page"] { color: var(--ink-900); font-weight: 700; }
+.soho-sidebar__item[aria-current="page"] > span:first-child {
+  background: linear-gradient(176deg, transparent 0, transparent 14%, var(--highlight) 15%, var(--highlight) 86%, transparent 87%);
+  padding: 0 var(--space-1);
+  margin-left: calc(var(--space-1) * -1);
+}
+.soho-sidebar__count { font-size: 13px; color: var(--ink-500); font-weight: 400; }
+
+/* Data table — a ledger */
+.soho-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--font-serif);
+  font-size: 15px;
+  color: var(--ink-900);
+  text-shadow: var(--print-bleed);
+}
+.soho-table th {
+  height: var(--control-height);
+  padding: 0 var(--space-4);
+  text-align: left;
+  vertical-align: bottom;
+  padding-bottom: var(--space-2);
+  font-size: 11px;
+  line-height: 14px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-500);
+  text-shadow: var(--print-none);
+  border-bottom: 2px solid var(--ink-900);
+}
+.soho-table td {
+  height: var(--row-height);
+  padding: 0 var(--space-4);
+  border-bottom: 1px solid var(--rule);
+  color: var(--ink-700);
+}
+.soho-table th:first-child, .soho-table td:first-child { padding-left: 0; }
+.soho-table th:last-child, .soho-table td:last-child { padding-right: 0; }
+.soho-table td.num, .soho-table th.num { text-align: right; font-variant-numeric: tabular-nums; }
+.soho-table tbody tr:hover td { background: var(--paper-hover); }
+.soho-table td strong { color: var(--ink-900); }
+
+/* Slider — continuous, no stops. The filled part is a highlighter stroke
+   along a printed hairline; the thumb is a paper tab outlined in ink.
+   Set --fill (0%–100%) on the input as its value changes (Firefox fills natively). */
+.soho-slider { display: flex; flex-direction: column; gap: var(--space-2); max-width: 360px; }
+.soho-slider__head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-4); }
+.soho-slider__label {
+  font-size: 14px;
+  line-height: 18px;
+  font-style: italic;
+  color: var(--ink-500);
+}
+.soho-slider__value {
+  font-family: var(--font-serif);
+  font-size: 15px;
+  line-height: 20px;
+  color: var(--ink-900);
+  font-variant-numeric: tabular-nums;
+  text-shadow: var(--print-bleed);
+}
+.soho-slider__input {
+  --fill: 50%;
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: var(--control-height);
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.soho-slider__input:focus { outline: none; }
+.soho-slider__input::-webkit-slider-runnable-track {
+  height: 12px;
+  border-radius: 0.25em 0.6em 0.3em 0.5em;
+  background:
+    linear-gradient(to right, var(--highlight) 0, var(--highlight) var(--fill), transparent var(--fill)),
+    linear-gradient(var(--ink-500), var(--ink-500)) center / 100% 1px no-repeat;
+}
+.soho-slider__input::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  box-sizing: border-box;
+  width: 12px;
+  height: 28px;
+  margin-top: -8px;
+  border: 1.5px solid var(--ink-900);
+  border-radius: var(--radius-0);
+  background: var(--paper);
+  box-shadow: var(--staple-drop);
+}
+.soho-slider__input::-moz-range-track {
+  height: 1px;
+  background: var(--ink-500);
+}
+.soho-slider__input::-moz-range-progress {
+  height: 12px;
+  border-radius: 0.25em 0.6em 0.3em 0.5em;
+  background: var(--highlight);
+}
+.soho-slider__input::-moz-range-thumb {
+  box-sizing: border-box;
+  width: 12px;
+  height: 28px;
+  border: 1.5px solid var(--ink-900);
+  border-radius: var(--radius-0);
+  background: var(--paper);
+  box-shadow: var(--staple-drop);
+}
+.soho-slider__input:hover::-webkit-slider-thumb { background: var(--paper-hover); }
+.soho-slider__input:hover::-moz-range-thumb { background: var(--paper-hover); }
+.soho-slider__input:focus-visible::-webkit-slider-thumb { outline: 2px solid var(--focus); outline-offset: 3px; }
+.soho-slider__input:focus-visible::-moz-range-thumb { outline: 2px solid var(--focus); outline-offset: 3px; }
+.soho-slider__input:disabled { cursor: default; }
+.soho-slider__input:disabled::-webkit-slider-runnable-track {
+  background: linear-gradient(var(--rule), var(--rule)) center / 100% 1px no-repeat;
+}
+.soho-slider__input:disabled::-webkit-slider-thumb { border-color: var(--ink-300); box-shadow: none; }
+.soho-slider__input:disabled::-moz-range-progress { background: transparent; }
+.soho-slider__input:disabled::-moz-range-thumb { border-color: var(--ink-300); box-shadow: none; }
+.soho-slider--disabled .soho-slider__value { color: var(--ink-300); }
+
+/* ChoiceGroup — single choice; only the chosen option shows its picture,
+   stapled under its title like a print pinned to the form. Pure CSS.
+   Motion: the outgoing picture folds away while the incoming one opens
+   (grid rows 0fr <-> 1fr), the dot inks in and the highlighter swipes
+   left to right. 260 ms, ease-out; nothing moves under reduced motion. */
+.soho-choice {
+  --choice-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --choice-dur: 260ms;
+  margin: 0; padding: 0; border: 0; min-width: 0;
+  display: flex; flex-direction: column; gap: var(--space-1);
+}
+.soho-choice__legend {
+  padding: 0 0 var(--space-3);
+  font-size: 14px;
+  line-height: 18px;
+  font-style: italic;
+  color: var(--ink-500);
+}
+.soho-choice__option {
+  display: grid;
+  grid-template-columns: 18px 1fr;
+  column-gap: var(--space-3);
+  align-items: center;
+  min-height: var(--control-height);
+  cursor: pointer;
+}
+.soho-choice__input {
+  -webkit-appearance: none;
+  appearance: none;
+  position: relative;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  border: 1.5px solid var(--ink-700);
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+  transition: border-color var(--choice-dur) var(--choice-ease);
+}
+.soho-choice__input::after {
+  content: "";
+  position: absolute;
+  inset: 3.5px;
+  border-radius: 50%;
+  background: var(--ink-900);
+  transform: scale(0);
+  transition: transform 180ms var(--choice-ease);
+}
+.soho-choice__input:checked { border-color: var(--ink-900); }
+.soho-choice__input:checked::after { transform: scale(1); }
+.soho-choice__input:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+
+.soho-choice__title {
+  justify-self: start;
+  padding: 0 var(--space-1);
+  margin-left: calc(var(--space-1) * -1);
+  color: var(--ink-700);
+  background-image: linear-gradient(176deg, transparent 0, transparent 14%, var(--highlight) 15%, var(--highlight) 86%, transparent 87%);
+  background-repeat: no-repeat;
+  background-size: 0% 100%;
+  transition: background-size var(--choice-dur) var(--choice-ease), color var(--choice-dur) var(--choice-ease);
+}
+.soho-choice__option:hover .soho-choice__title { color: var(--ink-900); }
+.soho-choice__input:checked + .soho-choice__title {
+  color: var(--ink-900);
+  font-weight: 700;
+  background-size: 100% 100%;
+  transition-delay: 60ms;
+}
+
+/* The picture: always in the layout, folded to zero height until chosen. */
+.soho-choice__figure {
+  grid-column: 2;
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    grid-template-rows var(--choice-dur) var(--choice-ease),
+    opacity 160ms ease,
+    visibility 0s linear var(--choice-dur);
+}
+.soho-choice__input:checked ~ .soho-choice__figure {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  visibility: visible;
+  transition:
+    grid-template-rows var(--choice-dur) var(--choice-ease),
+    opacity 200ms ease 80ms,
+    visibility 0s;
+}
+.soho-choice__clip {
+  min-height: 0;
+  overflow: hidden;
+  /* room for the paper shadow and the staple, which the clip would cut */
+  padding: 0 var(--space-3);
+  margin: 0 calc(var(--space-3) * -1);
+}
+.soho-choice__print {
+  position: relative;
+  display: inline-block;
+  margin: var(--space-3) 0 var(--space-4);
+  padding: var(--space-2);
+  background: var(--paper);
+  box-shadow: var(--paper-lift);
+  transform: translateY(-8px);
+  transition: transform var(--choice-dur) var(--choice-ease);
+}
+.soho-choice__input:checked ~ .soho-choice__figure .soho-choice__print { transform: none; }
+.soho-choice__print img { display: block; max-width: 280px; height: auto; }
+.soho-choice__print .soho-staple {
+  position: absolute;
+  top: -2px;
+  left: var(--space-3);
+  transform: rotate(-12deg);
+}
+
+.soho-choice__option--disabled { cursor: default; }
+.soho-choice__option--disabled .soho-choice__input { border-color: var(--ink-300); cursor: default; }
+.soho-choice__option--disabled .soho-choice__title { color: var(--ink-300); }
+
+@media (prefers-reduced-motion: reduce) {
+  .soho-choice,
+  .soho-choice * ,
+  .soho-choice *::after { transition-duration: 0s !important; transition-delay: 0s !important; }
+}
+
+/* Spinner — two ways an office waits.
+   scribble:  a pen doodling a circle that draws and undraws itself while it turns (no text).
+   highlight: a highlighter swiping across the status text, again and again. */
+.soho-spinner {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--ink-900);
+}
+.soho-spinner__label {
+  font-family: var(--font-serif);
+  text-shadow: var(--print-bleed);
+}
+
+/* scribble */
+.soho-spinner__scribble {
+  width: 32px;
+  height: 32px;
+  flex: none;
+  overflow: visible;
+  animation: soho-turn 2.8s linear infinite;
+}
+.soho-spinner__scribble path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 100;
+  filter: drop-shadow(0 0 0.6px currentColor);
+  animation: soho-doodle 1.4s cubic-bezier(0.45, 0.05, 0.4, 0.95) infinite;
+}
+.soho-spinner--sm .soho-spinner__scribble { width: 20px; height: 20px; }
+.soho-spinner--lg .soho-spinner__scribble { width: 56px; height: 56px; }
+.soho-spinner--red { color: var(--red-pen); }
+@keyframes soho-turn { to { transform: rotate(360deg); } }
+@keyframes soho-doodle {
+  0%   { stroke-dashoffset: 88; }   /* never fully blank: a short nib stroke remains */
+  55%  { stroke-dashoffset: 0; }
+  100% { stroke-dashoffset: -88; }
+}
+
+/* highlight — the status text itself is the spinner */
+.soho-spinner--highlight .soho-spinner__label {
+  font-style: normal;
+  font-size: 15px;
+  line-height: 20px;
+  color: var(--ink-900);
+  padding: 0 var(--space-1);
+  background-image: linear-gradient(176deg, transparent 0, transparent 14%, var(--highlight) 15%, var(--highlight) 86%, transparent 87%);
+  background-repeat: no-repeat;
+  background-size: 0% 100%;
+  background-position: left center;
+  animation: soho-swipe 1.8s cubic-bezier(0.6, 0, 0.3, 1) infinite;
+}
+@keyframes soho-swipe {
+  0%     { background-size: 0% 100%;   background-position: left center; }
+  45%    { background-size: 100% 100%; background-position: left center; }
+  55%    { background-size: 100% 100%; background-position: right center; }
+  100%   { background-size: 0% 100%;   background-position: right center; }
+}
+
+.soho-visually-hidden {
+  position: absolute !important;
+  width: 1px; height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .soho-spinner__scribble,
+  .soho-spinner__scribble path,
+  .soho-spinner--highlight .soho-spinner__label { animation: none; }
+  .soho-spinner__scribble path { stroke-dasharray: none; }
+  .soho-spinner--highlight .soho-spinner__label { background-size: 100% 100%; }
+}
+
+/* PendingValue — a value that will exist but is not known yet.
+   Letters and digits keep changing at random in fixed-width slots, each at its own pace,
+   on a dotted form blank; resolve() settles them left to right into the real value. */
+.soho-pending {
+  display: inline-flex;
+  align-items: baseline;
+  font-family: var(--font-serif);
+  color: var(--ink-500);
+  text-shadow: var(--print-bleed);
+  border-bottom: 1px dotted var(--ink-300);
+  white-space: pre;
+}
+.soho-pending__ch {
+  display: inline-block;
+  width: 0.6em;
+  text-align: center;
+}
+.soho-pending__ch.is-settled { color: var(--ink-900); }
+.soho-pending__ch.is-wide { transform: scaleX(0.72); }
+
+
+/* PercentCalendar — a percentage as a month-page of 4 × 5 days (each day = 5 %).
+   Days fill in reading order: full days in toner, the current one partly inked
+   from the left, the rest blank. Pure CSS: set --percent (0–100) on .soho-percent. */
+@property --percent {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+.soho-percent {
+  display: inline-flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  font-family: var(--font-serif);
+  color: var(--ink-900);
+  text-shadow: var(--print-bleed);
+  transition: --percent 700ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.soho-percent__grid {
+  --size: 80px;
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  width: var(--size);
+  aspect-ratio: 4 / 5;
+  border-top: 1px solid var(--ink-700);
+  border-left: 1px solid var(--ink-700);
+  background: var(--paper);
+}
+.soho-percent__grid > i {
+  --f: clamp(0, calc(var(--percent) / 5 - var(--i)), 1);
+  position: relative;
+  border-right: 1px solid var(--ink-700);
+  border-bottom: 1px solid var(--ink-700);
+}
+.soho-percent__grid > i::before {            /* the ink inside the day */
+  content: "";
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 2px;
+  width: calc((100% - 4px) * var(--f));
+  background: var(--ink-900);
+}
+.soho-percent__grid > i:nth-child(1) { --i: 0; }
+.soho-percent__grid > i:nth-child(2) { --i: 1; }
+.soho-percent__grid > i:nth-child(3) { --i: 2; }
+.soho-percent__grid > i:nth-child(4) { --i: 3; }
+.soho-percent__grid > i:nth-child(5) { --i: 4; }
+.soho-percent__grid > i:nth-child(6) { --i: 5; }
+.soho-percent__grid > i:nth-child(7) { --i: 6; }
+.soho-percent__grid > i:nth-child(8) { --i: 7; }
+.soho-percent__grid > i:nth-child(9) { --i: 8; }
+.soho-percent__grid > i:nth-child(10) { --i: 9; }
+.soho-percent__grid > i:nth-child(11) { --i: 10; }
+.soho-percent__grid > i:nth-child(12) { --i: 11; }
+.soho-percent__grid > i:nth-child(13) { --i: 12; }
+.soho-percent__grid > i:nth-child(14) { --i: 13; }
+.soho-percent__grid > i:nth-child(15) { --i: 14; }
+.soho-percent__grid > i:nth-child(16) { --i: 15; }
+.soho-percent__grid > i:nth-child(17) { --i: 16; }
+.soho-percent__grid > i:nth-child(18) { --i: 17; }
+.soho-percent__grid > i:nth-child(19) { --i: 18; }
+.soho-percent__grid > i:nth-child(20) { --i: 19; }
+.soho-percent--sm .soho-percent__grid { --size: 40px; }
+.soho-percent--sm .soho-percent__grid > i::before { top: 1px; bottom: 1px; left: 1px; width: calc((100% - 2px) * var(--f)); }
+.soho-percent--lg .soho-percent__grid { --size: 160px; }
+.soho-percent--lg .soho-percent__grid > i::before { top: 4px; bottom: 4px; left: 4px; width: calc((100% - 8px) * var(--f)); }
+.soho-percent--red .soho-percent__grid > i::before { background: var(--red-pen); }
+.soho-percent__value { font-size: 15px; line-height: 20px; font-variant-numeric: tabular-nums; }
+.soho-percent__label { font-size: 14px; line-height: 18px; font-style: italic; color: var(--ink-500); }
+
+@media (prefers-reduced-motion: reduce) {
+  .soho-percent { transition: none; }
+}

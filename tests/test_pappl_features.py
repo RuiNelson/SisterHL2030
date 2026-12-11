@@ -1,12 +1,18 @@
 #!/usr/bin/env python3
-"""Exercise the PAPPL path against a socket sink: quality modes and Atkinson.
+"""Exercise the PAPPL path against a socket sink: quality modes and print style.
 
 No hardware. Starts a throwaway sister-printer-app, submits test_fixtures/flag.png
 at draft/normal/high, and checks the PJL envelope plus that the page was
-dithered (mixed bytes). Exit non-zero on failure.
+dithered (mixed bytes). Then checks print-style: Sunflower by default, Pencil
+and Newspaper per job, Newspaper as a stored default, and that default
+surviving a restart; each
+style's size setting; and the other settings: toner saving per mode, the
+user's ink curve, and the AirPrint (Bonjour) name, including turning it off.
+Exit non-zero on failure.
 """
 
 import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -167,6 +173,412 @@ def check_hq1200_grid(job, work):
     return failures
 
 
+def start_server(work, ipp_port, env):
+    """Start sister-printer-app on `ipp_port`, state and logs under `work`."""
+    return subprocess.Popen(
+        [
+            str(APP),
+            "server",
+            "-o",
+            f"server-port={ipp_port}",
+            "-o",
+            f"spool-directory={work / 'spool'}",
+            "-o",
+            f"log-file={work / 'server.log'}",
+            "-o",
+            "log-level=info",
+        ],
+        env=env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+
+
+def submit_capture(ipp_port, current, options=()):
+    """Submit the fixture with `-o` options; return the job the sink kept."""
+    if current.exists():
+        current.unlink()
+    cmd = [str(APP), "submit", "-u", f"ipp://127.0.0.1:{ipp_port}/",
+           "-d", "preview"]
+    for option in options:
+        cmd += ["-o", option]
+    subprocess.check_call(cmd + [str(FIXTURE)], stdout=subprocess.DEVNULL,
+                          stderr=subprocess.DEVNULL)
+    deadline = time.time() + 40
+    while time.time() < deadline:
+        if current.is_file() and current.stat().st_size > 200:
+            time.sleep(1.5)
+            break
+        time.sleep(0.4)
+    return current.read_bytes() if current.is_file() else b""
+
+
+def style_logged(log, since, style, source, screen):
+    """True when the server log, past offset `since`, has the job line for it."""
+    text = log.read_text(errors="replace")[since:] if log.is_file() else ""
+    return f"Print style '{style}' ({source}): {screen} screen." in text
+
+
+def check_print_style(work, ipp_port, env, procs, normal_job):
+    """print-style picks the screen per job, and its default is persistent.
+
+    `normal_job` is the Normal-quality page printed earlier with nothing set,
+    i.e. Sunflower at its calibrated spacing. Restarts the server, so the
+    caller's `procs` is updated.
+    """
+    failures = 0
+    current = work / "current.prn"
+    log = work / "server.log"
+    # The printer's own URI: with -u, `modify` addresses exactly that URI and
+    # ignores -d.
+    uri = f"ipp://127.0.0.1:{ipp_port}/ipp/print/preview"
+
+    # Nothing chosen yet: the printer default is Sunflower, and the earlier
+    # jobs said so.
+    if not style_logged(log, 0, "sunflower", "printer default", "Sunflower"):
+        print("FAIL: style: the default jobs did not print with Sunflower",
+              file=sys.stderr)
+        failures += 1
+
+    # A job can ask for another style itself: Pencil, what every release
+    # before print-style printed with, and Newspaper.
+    mark = log.stat().st_size
+    pencil_job = submit_capture(ipp_port, current,
+                                ("print-quality=4", "print-style=pencil"))
+    if not style_logged(log, mark, "pencil", "job", "Atkinson"):
+        print("FAIL: style: print-style=pencil on the job did not reach the "
+              "driver", file=sys.stderr)
+        failures += 1
+    if not pencil_job or pencil_job == normal_job:
+        print("FAIL: style: Pencil and Sunflower produced the same bytes",
+              file=sys.stderr)
+        failures += 1
+    mark = log.stat().st_size
+    newspaper_job = submit_capture(ipp_port, current,
+                                   ("print-quality=4", "print-style=newspaper"))
+    if not newspaper_job:
+        print("FAIL: style: no Newspaper job captured", file=sys.stderr)
+        return failures + 1
+    if not style_logged(log, mark, "newspaper", "job", "AM45"):
+        print("FAIL: style: print-style=newspaper on the job did not reach "
+              "the driver", file=sys.stderr)
+        failures += 1
+    if newspaper_job in (normal_job, pencil_job):
+        print("FAIL: style: Newspaper and another style produced the same "
+              "bytes", file=sys.stderr)
+        failures += 1
+
+    # Store it as the printer default, the way the installer migrates an old
+    # Newspaper-style install.
+    subprocess.check_call(
+        [str(APP), "modify", "-u", uri, "-o", "print-style-default=newspaper"],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    mark = log.stat().st_size
+    stored_job = submit_capture(ipp_port, current, ("print-quality=4",))
+    if not style_logged(log, mark, "newspaper", "printer default", "AM45"):
+        print("FAIL: style: modify did not change the printer default",
+              file=sys.stderr)
+        failures += 1
+    elif stored_job != newspaper_job:
+        print("FAIL: style: the stored default printed different bytes from "
+              "the same style asked for by the job", file=sys.stderr)
+        failures += 1
+
+    # The default is PAPPL state: it must come back after a restart. Same
+    # stop as the harness's own: PAPPL can take a while to honour SIGTERM,
+    # and launchd's kickstart -k escalates to SIGKILL just the same.
+    server = procs.pop()
+    server.terminate()
+    try:
+        server.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        server.kill()
+        server.wait(timeout=5)
+    procs.append(start_server(work, ipp_port, env))
+    if not wait_port(ipp_port):
+        print("FAIL: style: server did not come back", file=sys.stderr)
+        return failures + 1
+    mark = log.stat().st_size
+    submit_capture(ipp_port, current, ("print-quality=4",))
+    if not style_logged(log, mark, "newspaper", "printer default", "AM45"):
+        print("FAIL: style: the stored default was lost on restart",
+              file=sys.stderr)
+        failures += 1
+
+    # The halftone cell: the default is the calibrated 4, so asking for it
+    # changes nothing; another cell is another screen; and a cell out of range
+    # is clamped to the nearest, never refused.
+    mark = log.stat().st_size
+    cell4 = submit_capture(ipp_port, current, ("print-quality=4", "halftone-cell=4"))
+    cell6 = submit_capture(ipp_port, current, ("print-quality=4", "halftone-cell=6"))
+    cell_big = submit_capture(ipp_port, current, ("print-quality=4", "halftone-cell=99"))
+    tail = log.read_text(errors="replace")[mark:]
+    if cell4 != stored_job:
+        print("FAIL: cell: halftone-cell=4 is not the default screen",
+              file=sys.stderr)
+        failures += 1
+    if cell6 == cell4:
+        print("FAIL: cell: halftone-cell=6 printed the same bytes as 4",
+              file=sys.stderr)
+        failures += 1
+    if "Halftone cell 6." not in tail or "Halftone cell 7." not in tail:
+        print("FAIL: cell: the job's halftone-cell was not used, or 99 was not "
+              "clamped to 7", file=sys.stderr)
+        failures += 1
+    if not cell_big:
+        print("FAIL: cell: halftone-cell=99 printed nothing", file=sys.stderr)
+        failures += 1
+
+    # The other styles, each with its own size setting: asked for by the job,
+    # they print their own pattern (Sunflower's, at its calibrated spacing,
+    # is the default's); their calibrated size changes nothing, another size
+    # is another pattern, and a size they don't have becomes the nearest one
+    # they do.
+    for style, screen, attribute, label, calibrated, other, nearest in (
+            ("floyd-steinberg", "Floyd-Steinberg", "floyd-steinberg-dot",
+             "Floyd-Steinberg dot", 1, 2, 3),
+            ("bayer", "Bayer", "bayer-matrix", "Bayer matrix", 8, 4, 16),
+            ("sunflower", "Sunflower", "sunflower-seed",
+             "Sunflower seed spacing", 6, 10, 12)):
+        mark = log.stat().st_size
+        asked = ("print-quality=4", f"print-style={style}")
+        plain = submit_capture(ipp_port, current, asked)
+        same = submit_capture(ipp_port, current, asked + (f"{attribute}={calibrated}",))
+        changed = submit_capture(ipp_port, current, asked + (f"{attribute}={other}",))
+        big = submit_capture(ipp_port, current, asked + (f"{attribute}=99",))
+        tail = log.read_text(errors="replace")[mark:]
+        if not plain or not big:
+            print(f"FAIL: {style}: a job printed nothing", file=sys.stderr)
+            failures += 1
+            continue
+        if not style_logged(log, mark, style, "job", screen):
+            print(f"FAIL: {style}: print-style={style} did not reach the driver",
+                  file=sys.stderr)
+            failures += 1
+        others = [pencil_job, newspaper_job]
+        if style != "sunflower":
+            others.append(normal_job)
+        elif plain != normal_job:
+            print("FAIL: sunflower: did not print the default's bytes",
+                  file=sys.stderr)
+            failures += 1
+        if plain in others:
+            print(f"FAIL: {style}: printed the same bytes as another style",
+                  file=sys.stderr)
+            failures += 1
+        if same != plain:
+            print(f"FAIL: {style}: {attribute}={calibrated} is not its default",
+                  file=sys.stderr)
+            failures += 1
+        if changed == plain:
+            print(f"FAIL: {style}: {attribute}={other} printed the same bytes",
+                  file=sys.stderr)
+            failures += 1
+        if f"{label} {other}." not in tail or f"{label} {nearest}." not in tail:
+            print(f"FAIL: {style}: the job's {attribute} was not used, or 99 "
+                  f"did not become {nearest}", file=sys.stderr)
+            failures += 1
+
+    if failures == 0:
+        print("ok style: sunflower by default, pencil and newspaper per job, "
+              "newspaper as a stored "
+              "default, and after a restart; halftone cells 4, 6 and a "
+              "clamped 99; Floyd-Steinberg dots, Bayer matrices and "
+              "Sunflower seed spacings")
+    return failures
+
+
+def black_pixels(prn, work):
+    """How many pixels a captured job paints black."""
+    pbm = work / "count.pbm"
+    subprocess.check_output([sys.executable, str(DECODE), str(prn), str(pbm)],
+                            text=True)
+    data = pbm.read_bytes()
+    # Skip the P4 header: magic, width, height, each followed by whitespace.
+    pos, fields = 2, 0
+    while fields < 2:
+        while data[pos:pos + 1].isspace():
+            pos += 1
+        while not data[pos:pos + 1].isspace():
+            pos += 1
+        fields += 1
+    return sum(bin(b).count("1") for b in data[pos + 1:])
+
+
+def check_settings(work, ipp_port):
+    """toner-save-* picks ECONOMODE per mode; ink-* reshapes the toner."""
+    failures = 0
+    current = work / "current.prn"
+    log = work / "server.log"
+    uri = f"ipp://127.0.0.1:{ipp_port}/ipp/print/preview"
+
+    def submit(*options):
+        data = submit_capture(ipp_port, current, options)
+        return data, data.decode("latin-1", "replace")
+
+    # Per job: Normal without toner saving.
+    _, text = submit("print-quality=4", "toner-save-normal=false")
+    if "ECONOMODE = OFF" not in text:
+        print("FAIL: settings: toner-save-normal=false still sent ECONOMODE ON",
+              file=sys.stderr)
+        failures += 1
+
+    # As a stored default: Fine with toner saving.
+    subprocess.check_call(
+        [str(APP), "modify", "-u", uri, "-o", "toner-save-fine-default=true"],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    _, text = submit("print-quality=5")
+    if "ECONOMODE = ON" not in text:
+        print("FAIL: settings: toner-save-fine-default=true did not reach "
+              "the Fine job", file=sys.stderr)
+        failures += 1
+
+    # The ink levels, in tenths of a percent: a lower saturation point paints
+    # less of the page black.
+    baseline, _ = submit("print-quality=4")
+    lighter, _ = submit("print-quality=4", "ink-mid-point=200",
+                        "ink-saturation-point=400")
+    (work / "baseline.prn").write_bytes(baseline)
+    (work / "lighter.prn").write_bytes(lighter)
+    full = black_pixels(work / "baseline.prn", work)
+    less = black_pixels(work / "lighter.prn", work)
+    if not less < 0.8 * full:
+        print(f"FAIL: settings: ink-saturation-point=400 painted {less} black pixels "
+              f"against {full} at the default", file=sys.stderr)
+        failures += 1
+
+    # A mid point at or above the saturation point cannot be drawn: the
+    # driver says so and draws a straight line to the saturation point.
+    subprocess.check_call(
+        [str(APP), "modify", "-u", uri, "-o", "ink-mid-point-default=700",
+         "-o", "ink-saturation-point-default=400"],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    mark = log.stat().st_size
+    submit("print-quality=4")
+    tail = log.read_text(errors="replace")[mark:]
+    if "Ink levels 70.0%/40.0% are not drawable" not in tail or \
+            "using 20.0%/40.0%" not in tail:
+        print("FAIL: settings: an undrawable ink curve was not replaced by a "
+              "straight line", file=sys.stderr)
+        failures += 1
+
+    if failures == 0:
+        print(f"ok settings: toner save per mode, per job and as a default; "
+              f"ink-saturation-point=400 painted {less} of {full} black pixels; an "
+              f"undrawable curve became a line")
+    return failures
+
+
+GET_DNS_SD_NAME = """{
+  OPERATION Get-Printer-Attributes
+  GROUP operation-attributes-tag
+  ATTR charset attributes-charset utf-8
+  ATTR naturalLanguage attributes-natural-language en
+  ATTR uri printer-uri $uri
+  ATTR keyword requested-attributes printer-dns-sd-name,printer-state-reasons
+  STATUS successful-ok
+}
+"""
+
+
+def dns_sd_name(work, ipp_port):
+    """The printer's Bonjour name, "" when it announces none, None on error.
+
+    Asks for printer-state-reasons too, which is what runs status_cb: the one
+    place the driver names a printer, so every read also checks that it
+    leaves the name alone.
+    """
+    test = work / "get-dns-sd-name.test"
+    test.write_text(GET_DNS_SD_NAME)
+    uri = f"ipp://127.0.0.1:{ipp_port}/ipp/print/preview"
+    result = subprocess.run(["ipptool", "-tv", uri, str(test)],
+                            capture_output=True, text=True)
+    if result.returncode != 0:
+        return None
+    marker = "printer-dns-sd-name (nameWithoutLanguage) = "
+    for line in result.stdout.splitlines():
+        if marker in line:
+            return line.split(marker, 1)[1]
+    return ""
+
+
+def check_airprint(work, ipp_port, env, procs):
+    """The Bonjour name AirPrint shows: named once, then the user's to change.
+
+    Set with `modify` (Set-Printer-Attributes, as the app does), "" turns
+    AirPrint off, a name longer than DNS-SD allows is refused, the driver
+    never puts its own name back over another, and off survives a restart.
+    Restarts the server, so the caller's `procs` is updated.
+    """
+    if shutil.which("ipptool") is None:
+        print("skip airprint: no ipptool to read printer-dns-sd-name")
+        return 0
+    failures = 0
+    uri = f"ipp://127.0.0.1:{ipp_port}/ipp/print/preview"
+
+    def rename(name):
+        return subprocess.run(
+            [str(APP), "modify", "-u", uri, "-o", f'printer-dns-sd-name="{name}"'],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode
+
+    def settled():
+        # status_cb runs at most every two seconds; wait one out, then read.
+        time.sleep(2.5)
+        return dns_sd_name(work, ipp_port)
+
+    first = settled()
+    # Another "Brother HL-2030" on the network, such as an installed driver,
+    # makes PAPPL pick "Brother HL-2030 (...)".
+    if not first or not first.startswith("Brother HL-2030"):
+        print(f"FAIL: airprint: a new printer is announced as {first!r}, not "
+              "Brother HL-2030", file=sys.stderr)
+        failures += 1
+
+    chosen = f"Sister test {os.getpid()}"
+    rename(chosen)
+    named = settled()
+    if not named or not named.startswith(chosen):
+        print(f"FAIL: airprint: renamed to {chosen!r} but announced as "
+              f"{named!r}", file=sys.stderr)
+        failures += 1
+
+    rename("")
+    if settled() != "":
+        print("FAIL: airprint: an empty name did not stop the announcement, or "
+              "the driver put a name back", file=sys.stderr)
+        failures += 1
+    if rename("x" * 64) == 0 or dns_sd_name(work, ipp_port) != "":
+        print("FAIL: airprint: a 64-byte name was accepted", file=sys.stderr)
+        failures += 1
+
+    server = procs.pop()
+    server.terminate()
+    try:
+        server.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        server.kill()
+        server.wait(timeout=5)
+    procs.append(start_server(work, ipp_port, env))
+    if not wait_port(ipp_port):
+        print("FAIL: airprint: server did not come back", file=sys.stderr)
+        return failures + 1
+    if settled() != "":
+        print("FAIL: airprint: turned off, it came back on after a restart",
+              file=sys.stderr)
+        failures += 1
+
+    rename(chosen)
+    back = settled()
+    if not back or not back.startswith(chosen):
+        print(f"FAIL: airprint: turned back on as {back!r}", file=sys.stderr)
+        failures += 1
+
+    if failures == 0:
+        print(f"ok airprint: announced as {first!r}, renamed, turned off "
+              "through a restart, a 64-byte name refused, and back on")
+    return failures
+
+
 def main():
     failures = 0
     if not APP.is_file():
@@ -204,24 +616,7 @@ def main():
 
         env = os.environ.copy()
         env["XDG_CONFIG_HOME"] = str(work)
-        server = subprocess.Popen(
-            [
-                str(APP),
-                "server",
-                "-o",
-                f"server-port={ipp_port}",
-                "-o",
-                f"spool-directory={work / 'spool'}",
-                "-o",
-                f"log-file={work / 'server.log'}",
-                "-o",
-                "log-level=info",
-            ],
-            env=env,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
-        procs.append(server)
+        procs.append(start_server(work, ipp_port, env))
         if not wait_port(ipp_port):
             print("FAIL: PAPPL server did not listen", file=sys.stderr)
             print((work / "server.log").read_text()[-2000:]
@@ -253,32 +648,8 @@ def main():
         current = work / "current.prn"
         widths = {}
         for name, pq, pjl_a, pjl_b, want_ras in cases:
-            if current.exists():
-                current.unlink()
             case_fail = 0
-
-            subprocess.check_call(
-                [
-                    str(APP),
-                    "submit",
-                    "-u",
-                    f"ipp://127.0.0.1:{ipp_port}/",
-                    "-d",
-                    "preview",
-                    "-o",
-                    f"print-quality={pq}",
-                    str(FIXTURE),
-                ],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
-            deadline = time.time() + 40
-            while time.time() < deadline:
-                if current.is_file() and current.stat().st_size > 200:
-                    time.sleep(1.5)
-                    break
-                time.sleep(0.4)
-            data = current.read_bytes() if current.is_file() else b""
+            data = submit_capture(ipp_port, current, (f"print-quality={pq}",))
             job = work / f"{name}.prn"
             if data:
                 job.write_bytes(data)
@@ -304,7 +675,7 @@ def main():
             widths[name] = width
             if mixed < 20.0:
                 print(
-                    f"FAIL: {name}: mixed bytes {mixed:.1f}% (Atkinson missing?)",
+                    f"FAIL: {name}: mixed bytes {mixed:.1f}% (not dithered?)",
                     file=sys.stderr,
                 )
                 case_fail += 1
@@ -336,6 +707,12 @@ def main():
         high_job = work / "high.prn"
         if high_job.is_file():
             failures += check_hq1200_grid(high_job, work)
+        normal_job = work / "normal.prn"
+        if normal_job.is_file():
+            failures += check_print_style(work, ipp_port, env, procs,
+                                          normal_job.read_bytes())
+            failures += check_settings(work, ipp_port)
+            failures += check_airprint(work, ipp_port, env, procs)
     finally:
         stop()
 
