@@ -52,12 +52,32 @@ is doing and to choose how it prints. Whatever you change there is used
 from the next page you print. The installer adds the app on macOS 12.3 or
 later.
 
-| | |
-| :---: | :---: |
-| <img src="docs/screenshots/screenshot-status.webp" alt="Status panel" width="420"> | <img src="docs/screenshots/screenshot-dithering.webp" alt="Dithering panel" width="420"> |
-| **Status**: whether the printer is connected, and how much toner and drum are left. | **Dithering**: which print style to use, with a preview. |
-| <img src="docs/screenshots/screenshot-inklevels.webp" alt="Ink Levels panel" width="420"> | <img src="docs/screenshots/screenshot-airprint.webp" alt="AirPrint panel" width="420"> |
-| **Ink Levels**: make prints lighter or darker. | **AirPrint**: let other devices print, and choose the name they see. |
+<table>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/screenshots/screenshot-status.webp" alt="Status section" width="100%"><br>
+      <b>Status</b><br>
+      Toner, drum and connection.
+    </td>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/screenshots/screenshot-dithering.webp" alt="Dithering section" width="100%"><br>
+      <b>Dithering</b><br>
+      The print style, with a preview.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/screenshots/screenshot-inklevels.webp" alt="Ink Levels section" width="100%"><br>
+      <b>Ink Levels</b><br>
+      Lighter or darker prints.
+    </td>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/screenshots/screenshot-airprint.webp" alt="AirPrint section" width="100%"><br>
+      <b>AirPrint</b><br>
+      Printing from other devices.
+    </td>
+  </tr>
+</table>
 
 **Toner Save** chooses which quality settings save toner. If your prints
 come out too dark or too light, go to **Ink Levels**, press **Print
