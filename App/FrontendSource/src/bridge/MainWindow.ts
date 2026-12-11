@@ -15,6 +15,8 @@ export interface MainWindowView {
   readonly dithering: readonly DitheringStyle[]
   /** The toner and the drum, as the printer last reported them. */
   readonly supplies: readonly Supply[]
+  /** Whether other devices can find the printer for AirPrint. */
+  readonly airPrint: AirPrintStatus
   /** What the app is doing, while it does it, such as "Saving the settings…". */
   readonly activity?: string
   /** The outcome of the last action, or why the settings can't be read. */
@@ -67,6 +69,13 @@ export interface PrinterSettings {
    * `halftone-cell` for Halftone's cell. Every style the encoder lists has its own, kept while another is chosen.
    */
   readonly sizes: { readonly [key: string]: number }
+  /**
+   * Whether the printer is announced on the network by Bonjour, which is how iPhones, iPads and other Macs find it
+   * for AirPrint. Printing from this Mac doesn't need it.
+   */
+  readonly airPrint: boolean
+  /** The name it is announced under, which AirPrint shows. Kept while AirPrint is off, for turning it back on. */
+  readonly airPrintName: string
 }
 
 /** A print style as the encoder describes it. */
@@ -116,6 +125,17 @@ export interface Supply {
   readonly level: number
 }
 
+/** Whether other devices can find the printer for AirPrint, as the page shows it. */
+export interface AirPrintStatus {
+  /** What the app found. */
+  readonly visibility: AirPrintStatusVisibility
+  /** The name the driver announces, as it reports it; `nil` before it answers, "" when AirPrint is off. */
+  readonly name?: string
+}
+
+/** What the app found looking for the printer on the network. */
+export type AirPrintStatusVisibility = "unknown" | "off" | "looking" | "visible" | "missing" | "notAllowed"
+
 /** The state of `MainWindow`, which the page can only read. */
 export interface MainWindowState {
   /** What the page shows, which changes as the app learns about the driver and acts on it. */
@@ -164,6 +184,14 @@ export const MainWindow = Object.freeze({
   /** Looks at the driver and reads the settings again. */
   refresh(): Promise<void> {
     return be.invoke("refresh", {}) as Promise<void>
+  },
+
+  /**
+   * Starts looking for the printer on the network, as AirPrint devices do, for the page's AirPrint section. macOS
+   * asks the user the first time whether the app may.
+   */
+  lookForAirPrint(): Promise<void> {
+    return be.invoke("lookForAirPrint", {}) as Promise<void>
   },
 
   /**

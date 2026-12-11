@@ -22,6 +22,8 @@ final class MainWindow: Window {
         let dithering: [Dithering.Style]
         /// The toner and the drum, as the printer last reported them.
         let supplies: [Supply]
+        /// Whether other devices can find the printer for AirPrint.
+        let airPrint: AirPrintStatus
         /// What the app is doing, while it does it, such as "Saving the settings…".
         let activity: String?
         /// The outcome of the last action, or why the settings can't be read.
@@ -37,6 +39,7 @@ final class MainWindow: Window {
         styles: [],
         dithering: Dithering.styles,
         supplies: [],
+        airPrint: .unknown,
         activity: "Looking for the driver…",
         message: nil,
         failed: false
@@ -52,6 +55,14 @@ final class MainWindow: Window {
     private var styles: [String] = []
     /// The supplies as last read.
     private var supplies: [Supply] = []
+    /// The name the driver announces the printer under, as last read: "" for none, `nil` before it answers.
+    private var announcedName: String?
+    /// Looks for that name on the network, from when the page first shows AirPrint.
+    private let airPrintBrowser = AirPrintBrowser()
+    /// Since when the name has been looked for: Bonjour takes a few seconds to see a new one.
+    private var lookingSince = Date()
+    /// How long a name may take to show up before the page says it isn't there.
+    private static let airPrintPatience: Duration = .seconds(5)
     /// What the app is doing now.
     private var activity: String?
     /// The last outcome, and whether it was a failure.
@@ -72,6 +83,9 @@ final class MainWindow: Window {
             position: .center,
             configuration: .normal.frameless(true).resizable(false)
         )
+        airPrintBrowser.onChange = { [weak self] in
+            self?.publish()
+        }
         refresh()
     }
 
@@ -92,6 +106,16 @@ final class MainWindow: Window {
         Task { await reload() }
     }
 
+    /// Starts looking for the printer on the network, as AirPrint devices do, for the page's AirPrint section. macOS
+    /// asks the user the first time whether the app may.
+    @Invocable func lookForAirPrint() {
+        guard !airPrintBrowser.isLooking else {
+            return
+        }
+        airPrintBrowser.start()
+        startLooking()
+    }
+
     /// Stores new settings as the printer's defaults. The next page printed uses them.
     ///
     /// - Parameter settings: The settings, all of them.
@@ -101,11 +125,17 @@ final class MainWindow: Window {
             publish()
             return
         }
+        guard settings.isAirPrintNameValid else {
+            message = ("That printer name is too long. Try something shorter.", true)
+            publish()
+            return
+        }
+        let attributes = settings.attributes(changing: self.settings)
         activity = "Saving the settings…"
         publish()
         Task {
             do throws(IPPError) {
-                _ = try await client.setAttributes(settings.attributes)
+                _ = try await client.setAttributes(attributes)
                 message = ("The settings are saved. The next page printed uses them.", false)
             }
             catch {
@@ -176,11 +206,17 @@ final class MainWindow: Window {
             settings = driver.settingsSupported ? PrinterSettings(response: response) : nil
             styles = PrinterSettings.styles(in: response)
             supplies = Supply.all(in: response)
+            let name = response.values("printer-dns-sd-name")?.first?.text
+            if name != announcedName {
+                announcedName = name
+                startLooking()
+            }
         }
         catch {
             settings = nil
             styles = []
             supplies = []
+            announcedName = nil
             switch error {
             case .unreachable:
                 break
@@ -205,9 +241,40 @@ final class MainWindow: Window {
             styles: styles,
             dithering: Dithering.styles,
             supplies: supplies,
+            airPrint: airPrintStatus,
             activity: activity,
             message: message?.text,
             failed: message?.failed ?? false
+        )
+    }
+
+    /// Starts the wait for the name to show up on the network, and shows the page what was found once it is over.
+    private func startLooking() {
+        lookingSince = Date()
+        Task {
+            try? await Task.sleep(for: Self.airPrintPatience)
+            publish()
+        }
+    }
+
+    /// What the network shows of the printer, from the name the driver announces and the names found.
+    private var airPrintStatus: AirPrintStatus {
+        guard let name = announcedName else {
+            return .unknown
+        }
+        guard !name.isEmpty else {
+            return AirPrintStatus(visibility: .off, name: name)
+        }
+        if airPrintBrowser.names.contains(name) {
+            return AirPrintStatus(visibility: .visible, name: name)
+        }
+        if airPrintBrowser.denied {
+            return AirPrintStatus(visibility: .notAllowed, name: name)
+        }
+        let waited = Duration.seconds(Date().timeIntervalSince(lookingSince))
+        return AirPrintStatus(
+            visibility: !airPrintBrowser.isLooking || waited < Self.airPrintPatience ? .looking : .missing,
+            name: name
         )
     }
 

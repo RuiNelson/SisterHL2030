@@ -25,7 +25,8 @@ While rebuilding the driver, it also picked up a feature Brother's own
 driver never had: **AirPrint**. With the printer connected to your Mac over
 USB, every device on your network (other Macs, iPhones, iPads) can print
 to it wirelessly, no drivers required on their end. This Mac has to stay
-awake.
+awake. The Sister HL2030 app can turn it off, change the name those
+devices show, and check whether they can find the printer.
 
 On an Intel Mac Brother's driver still runs natively today; SisterHL2030 is
 still worth installing there for AirPrint and the supply levels panel, and
@@ -146,7 +147,9 @@ Sister HL2030 app.
 * **Native on Apple Silicon and Intel**: one universal build, no Rosetta 2,
   no emulation.
 * **AirPrint**: print from any Mac, iPhone, or iPad on the network, once
-  the printer is connected to one Mac over USB and that Mac is awake.
+  the printer is connected to one Mac over USB and that Mac is awake. The
+  app turns it on and off, names the printer as they show it, and checks
+  that they can find it.
 * **Correct scaling**: pages print at 100% by default.
 * **Good-looking output**: a choice of five dithering styles for photos
   and shading, Sunflower ⭑ (recommended), Atkinson, Halftone,

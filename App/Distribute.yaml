@@ -23,3 +23,8 @@ Base:
       # The settings go to the printer application over plain HTTP on this Mac, port 8631.
       NSAppTransportSecurity:
         NSAllowsLocalNetworking: true
+      # The AirPrint section looks for the printer by Bonjour, as iPhones and iPads do, to say whether they can find
+      # it. macOS asks the user first, with this reason, and lets the app look only for the services listed.
+      NSLocalNetworkUsageDescription: Sister HL2030 looks for your printer on the local network to tell you whether iPhones, iPads and other Macs can find it for AirPrint.
+      NSBonjourServices:
+        - _ipp._tcp

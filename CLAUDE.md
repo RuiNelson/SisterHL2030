@@ -228,8 +228,42 @@ Everything lives in `/Library/Printers/SisterHL2030/`: `sister-printer-app`,
 `/private/var/lib/sister-printer-app.state` when running as root. Logs go to
 `/Library/Logs/SisterHL2030.log`. The app serves its own web UI on port 8631
 and advertises `_ipp._tcp` with the `_print,_universal` subtypes, which is what
-makes AirPrint work; the Bonjour name is set to "Brother HL-2030" from
-`status_cb`, since an IPP printer name cannot contain spaces.
+makes AirPrint work. A new printer's Bonjour name is set to "Brother HL-2030"
+from `status_cb`, since an IPP printer name cannot contain spaces; after that
+the name is the user's (see "The AirPrint name" below).
+
+### The AirPrint name
+
+**It is PAPPL's own `printer-dns-sd-name`, not a vendor attribute,** and an
+empty one turns AirPrint off: PAPPL announces a printer under its name and
+announces nothing without one, which is what PAPPL's own web UI already does
+with an empty name on the printer's configuration page. Upstream accepts it
+only on Create-Printer, so `patch_pappl_idle.cmake` makes it settable with
+Set-Printer-Attributes (at most 63 bytes, a DNS-SD instance name; an
+unchanged name is not announced again) and with `modify -o
+printer-dns-sd-name=…`, and saves no name as a bare `DNSSDName` line, which
+the loader reads as none. Without that last part a printer with AirPrint off
+comes back on at every restart, announced under its IPP name, since a printer
+loaded without the line keeps the one it was created with.
+
+`status_cb` names a printer only while it is still announced under its IPP
+name, which is to say never named. It used to assert "Brother HL-2030" about
+once a second, which undid every name the user chose, every "off", and
+PAPPL's own `"<name> (…)"` renames after a collision within a second. A name
+the user sets equal to the IPP name ("Brother_HL_2030") is therefore taken as
+never named. The event callback cannot apply a setting either: PAPPL calls it
+with the printer locked, and `papplPrinterSetDNSSDName` would wait on that
+lock for ever.
+
+The app reads and sends it as two settings, `airPrint` and `airPrintName`,
+sends it only when it changes (re-announcing a name takes the printer off
+the network for a moment), and checks it from the network with an
+`NWBrowser` on `_ipp._tcp`, as AirPrint clients look. That browse needs Local
+Network access, so `Distribute.yaml` gives the app
+`NSLocalNetworkUsageDescription` and `NSBonjourServices`; macOS asks the user
+the first time the AirPrint section shows. A debug build run outside its
+bundle has neither key and may be refused. Renaming changes what other
+devices show, not this Mac's CUPS queue, whose name needs an administrator.
 
 The **ippeveprinter façade is retired**. `sister-ipp-command`,
 `printer-attrs.conf`, the `device-uri` file, the `usb.lock` flock and the
@@ -480,7 +514,7 @@ Quality mapping lives in `requested_resolution()` in the filter and
 Vite/React-TS page in a static cassette; `App/README.md` has its layout and
 `App/Scripts/README.md` its scripts. It **never runs as root and never
 installs anything**: it reads `/Library/Printers/SisterHL2030/VERSION`, and
-reads and writes the ten settings over IPP on `127.0.0.1:8631` with its own
+reads and writes the ten settings and the AirPrint name over IPP on `127.0.0.1:8631` with its own
 small encoder (`App/Sources/SisterHL2030/Model/IPP.swift`), which PAPPL
 accepts from any local user without authentication.
 
@@ -533,8 +567,9 @@ The app treats a daemon whose answer lacks any of the ten `xxx-default`
 attributes as too old for the settings, rather than showing defaults it
 doesn't have and failing to save them. `swift test`
 in `App/` starts `build/sister-printer-app` on a free port, with its state
-in a temporary directory, and round-trips all ten settings through the
-app's client; it skips that suite until the driver is built with
+in a temporary directory, and round-trips all ten settings and the
+AirPrint name, off and renamed, through the app's client; it skips that
+suite until the driver is built with
 `SISTER_WITH_PAPPL`.
 
 ## Calibrating darkness
@@ -680,6 +715,8 @@ output is English whatever the user's locale is.
   macOS discovers first. A queue left on a `dnssd://` URI *and* shared is the
   bad case: CUPS advertises it back on Bonjour, the URI resolves into that copy
   of itself, and jobs hang on "looking for the printer" — which also starves
-  the queue of `marker-*`, so Supply Levels goes blank.
+  the queue of `marker-*`, so Supply Levels goes blank. The glob only knows
+  the default AirPrint name; a printer the user renamed is discovered under
+  the new one.
 - Commit messages in this repo are a single imperative sentence ending in a
   period ("Map print quality to resolution and toner save.").

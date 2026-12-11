@@ -6,12 +6,13 @@ at draft/normal/high, and checks the PJL envelope plus that the page was
 dithered (mixed bytes). Then checks print-style: Sunflower by default, Pencil
 and Newspaper per job, Newspaper as a stored default, and that default
 surviving a restart; each
-style's size setting; and the other settings: toner saving per mode, and the
-user's ink curve.
+style's size setting; and the other settings: toner saving per mode, the
+user's ink curve, and the AirPrint (Bonjour) name, including turning it off.
 Exit non-zero on failure.
 """
 
 import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -468,6 +469,116 @@ def check_settings(work, ipp_port):
     return failures
 
 
+GET_DNS_SD_NAME = """{
+  OPERATION Get-Printer-Attributes
+  GROUP operation-attributes-tag
+  ATTR charset attributes-charset utf-8
+  ATTR naturalLanguage attributes-natural-language en
+  ATTR uri printer-uri $uri
+  ATTR keyword requested-attributes printer-dns-sd-name,printer-state-reasons
+  STATUS successful-ok
+}
+"""
+
+
+def dns_sd_name(work, ipp_port):
+    """The printer's Bonjour name, "" when it announces none, None on error.
+
+    Asks for printer-state-reasons too, which is what runs status_cb: the one
+    place the driver names a printer, so every read also checks that it
+    leaves the name alone.
+    """
+    test = work / "get-dns-sd-name.test"
+    test.write_text(GET_DNS_SD_NAME)
+    uri = f"ipp://127.0.0.1:{ipp_port}/ipp/print/preview"
+    result = subprocess.run(["ipptool", "-tv", uri, str(test)],
+                            capture_output=True, text=True)
+    if result.returncode != 0:
+        return None
+    marker = "printer-dns-sd-name (nameWithoutLanguage) = "
+    for line in result.stdout.splitlines():
+        if marker in line:
+            return line.split(marker, 1)[1]
+    return ""
+
+
+def check_airprint(work, ipp_port, env, procs):
+    """The Bonjour name AirPrint shows: named once, then the user's to change.
+
+    Set with `modify` (Set-Printer-Attributes, as the app does), "" turns
+    AirPrint off, a name longer than DNS-SD allows is refused, the driver
+    never puts its own name back over another, and off survives a restart.
+    Restarts the server, so the caller's `procs` is updated.
+    """
+    if shutil.which("ipptool") is None:
+        print("skip airprint: no ipptool to read printer-dns-sd-name")
+        return 0
+    failures = 0
+    uri = f"ipp://127.0.0.1:{ipp_port}/ipp/print/preview"
+
+    def rename(name):
+        return subprocess.run(
+            [str(APP), "modify", "-u", uri, "-o", f'printer-dns-sd-name="{name}"'],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode
+
+    def settled():
+        # status_cb runs at most every two seconds; wait one out, then read.
+        time.sleep(2.5)
+        return dns_sd_name(work, ipp_port)
+
+    first = settled()
+    # Another "Brother HL-2030" on the network, such as an installed driver,
+    # makes PAPPL pick "Brother HL-2030 (...)".
+    if not first or not first.startswith("Brother HL-2030"):
+        print(f"FAIL: airprint: a new printer is announced as {first!r}, not "
+              "Brother HL-2030", file=sys.stderr)
+        failures += 1
+
+    chosen = f"Sister test {os.getpid()}"
+    rename(chosen)
+    named = settled()
+    if not named or not named.startswith(chosen):
+        print(f"FAIL: airprint: renamed to {chosen!r} but announced as "
+              f"{named!r}", file=sys.stderr)
+        failures += 1
+
+    rename("")
+    if settled() != "":
+        print("FAIL: airprint: an empty name did not stop the announcement, or "
+              "the driver put a name back", file=sys.stderr)
+        failures += 1
+    if rename("x" * 64) == 0 or dns_sd_name(work, ipp_port) != "":
+        print("FAIL: airprint: a 64-byte name was accepted", file=sys.stderr)
+        failures += 1
+
+    server = procs.pop()
+    server.terminate()
+    try:
+        server.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        server.kill()
+        server.wait(timeout=5)
+    procs.append(start_server(work, ipp_port, env))
+    if not wait_port(ipp_port):
+        print("FAIL: airprint: server did not come back", file=sys.stderr)
+        return failures + 1
+    if settled() != "":
+        print("FAIL: airprint: turned off, it came back on after a restart",
+              file=sys.stderr)
+        failures += 1
+
+    rename(chosen)
+    back = settled()
+    if not back or not back.startswith(chosen):
+        print(f"FAIL: airprint: turned back on as {back!r}", file=sys.stderr)
+        failures += 1
+
+    if failures == 0:
+        print(f"ok airprint: announced as {first!r}, renamed, turned off "
+              "through a restart, a 64-byte name refused, and back on")
+    return failures
+
+
 def main():
     failures = 0
     if not APP.is_file():
@@ -601,6 +712,7 @@ def main():
             failures += check_print_style(work, ipp_port, env, procs,
                                           normal_job.read_bytes())
             failures += check_settings(work, ipp_port)
+            failures += check_airprint(work, ipp_port, env, procs)
     finally:
         stop()
 

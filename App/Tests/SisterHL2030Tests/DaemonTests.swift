@@ -18,9 +18,15 @@ struct DaemonTests {
         try await withDaemon { port, _ in
             let client = Self.client(port: port, printer: "Brother_HL_2030")
             let read = try await client.getAttributes(PrinterSettings.attributeNames)
-            #expect(PrinterSettings(response: read) == PrinterSettings.defaults)
+            // A new printer is announced, under a name of PAPPL's or the driver's: which one depends on whether the
+            // driver has had its first status poll yet, and on what else on the network is called Brother HL-2030.
+            var first = PrinterSettings(response: read)
+            #expect(first.airPrint && !first.airPrintName.isEmpty)
+            first.airPrintName = PrinterSettings.defaultAirPrintName
+            #expect(first == PrinterSettings.defaults)
             #expect(PrinterSettings.styles(in: read) == ["pencil", "newspaper", "floyd-steinberg", "bayer", "sunflower"])
 
+            // AirPrint off goes with the rest, and comes back off.
             let wanted = PrinterSettings(
                 style: "newspaper",
                 tonerSaveDraft: false,
@@ -28,11 +34,20 @@ struct DaemonTests {
                 tonerSaveFine: true,
                 inkMidPoint: 35.5,
                 inkSaturationPoint: 85,
-                sizes: ["halftone-cell": 6, "floyd-steinberg-dot": 2, "bayer-matrix": 16, "sunflower-seed": 10]
+                sizes: ["halftone-cell": 6, "floyd-steinberg-dot": 2, "bayer-matrix": 16, "sunflower-seed": 10],
+                airPrint: false
             )
-            _ = try await client.setAttributes(wanted.attributes)
+            _ = try await client.setAttributes(wanted.attributes(changing: first))
             let stored = try await client.getAttributes(PrinterSettings.attributeNames)
             #expect(PrinterSettings(response: stored) == wanted)
+
+            // Back on, under a name of the user's.
+            var named = wanted
+            named.airPrint = true
+            named.airPrintName = "Sister test \(ProcessInfo.processInfo.processIdentifier)"
+            _ = try await client.setAttributes(named.attributes(changing: wanted))
+            let renamed = PrinterSettings(response: try await client.getAttributes(PrinterSettings.attributeNames))
+            #expect(renamed.airPrint && renamed.airPrintName.hasPrefix(named.airPrintName))
         }
     }
 

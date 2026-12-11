@@ -14,8 +14,8 @@
 #
 # It also carries behavioural fixes that are not about size: the device read
 # timeouts, which upstream sets to ten seconds; the short-write loop in
-# pappl_write(); and the CLI's misplaced printer-uri, which broke
-# `modify -u` (all below).
+# pappl_write(); the CLI's misplaced printer-uri, which broke `modify -u`;
+# and a printer-dns-sd-name that can be set and turned off (all below).
 #
 # Inputs: PAPPL_SRC (required), PAPPL_MAKEDEFS (optional, post-configure),
 # PAPPL_ARCH (arm64 or x86_64; default arm64, used with PAPPL_MAKEDEFS)
@@ -529,3 +529,75 @@ sister_replace("${PAPPL_SRC}/pappl/device-network.c"
 sister_replace("${PAPPL_SRC}/pappl/mainloop-subcommands.c"
   "ippAddString(request, IPP_TAG_PRINTER, IPP_TAG_URI, \"printer-uri\", NULL, printer_uri);"
   "ippAddString(request, IPP_TAG_OPERATION, IPP_TAG_URI, \"printer-uri\", NULL, printer_uri);")
+
+# The printer's Bonjour name, which is what AirPrint shows on an iPhone, an
+# iPad or another Mac: settable with Set-Printer-Attributes, so the app can
+# change it without an administrator, and "" to stop announcing the printer,
+# which is how the app turns AirPrint off. Upstream accepts it only on
+# Create-Printer, though its own web UI already sets it, with "" for none,
+# from the printer's configuration page. A DNS-SD instance name is at most 63
+# bytes, and an unchanged name is left alone: re-announcing it would take the
+# printer off the network for a moment, and undo a name PAPPL chose after a
+# collision.
+sister_replace("${PAPPL_SRC}/pappl/printer-ipp.c"
+"    { \"printer-darkness-configured\",	IPP_TAG_INTEGER,	1 },
+"
+"    { \"printer-darkness-configured\",	IPP_TAG_INTEGER,	1 },
+    { \"printer-dns-sd-name\",		IPP_TAG_NAME,		1 },
+")
+sister_replace("${PAPPL_SRC}/pappl/printer-ipp.c"
+"  bool			do_contact = false;
+"
+"  bool			do_contact = false;
+  const char		*dns_sd_name = NULL;
+					// printer-dns-sd-name value, \"\" for none
+")
+sister_replace("${PAPPL_SRC}/pappl/printer-ipp.c"
+"    else if (!strcmp(name, \"printer-geo-location\"))
+"
+"    else if (!strcmp(name, \"printer-dns-sd-name\"))
+    {
+      dns_sd_name = ippGetString(rattr, 0, NULL);
+      if (!dns_sd_name || strlen(dns_sd_name) > 63)
+        papplClientRespondIPPUnsupported(client, rattr);
+    }
+    else if (!strcmp(name, \"printer-geo-location\"))
+")
+sister_replace("${PAPPL_SRC}/pappl/printer-ipp.c"
+"  if (do_contact)
+    papplPrinterSetContact(printer, &contact);
+"
+"  if (do_contact)
+    papplPrinterSetContact(printer, &contact);
+
+  if (dns_sd_name)
+  {
+    char	current[256] = \"\";		// Current printer-dns-sd-name
+
+    papplPrinterGetDNSSDName(printer, current, sizeof(current));
+    if (strcmp(current, dns_sd_name))
+      papplPrinterSetDNSSDName(printer, *dns_sd_name ? dns_sd_name : NULL);
+  }
+")
+# `modify -o printer-dns-sd-name=NAME` sends it, as a name.
+sister_replace("${PAPPL_SRC}/pappl/mainloop-support.c"
+"    if ((value = cupsGetOption(\"printer-location\", num_options, options)) != NULL)
+"
+"    if ((value = cupsGetOption(\"printer-dns-sd-name\", num_options, options)) != NULL)
+      ippAddString(request, IPP_TAG_PRINTER, IPP_TAG_NAME, \"printer-dns-sd-name\", NULL, value);
+
+    if ((value = cupsGetOption(\"printer-location\", num_options, options)) != NULL)
+")
+# A printer announced under no name is saved as a bare "DNSSDName" line, which
+# the loader reads as no value and so as no name. Upstream skips the line, and
+# a printer loaded without one is announced under its IPP name: AirPrint, once
+# turned off, would come back on with every restart.
+sister_replace("${PAPPL_SRC}/pappl/system-loadsave.c"
+"    if (printer->dns_sd_name)
+      cupsFilePutConf(fp, \"DNSSDName\", printer->dns_sd_name);
+"
+"    if (printer->dns_sd_name)
+      cupsFilePutConf(fp, \"DNSSDName\", printer->dns_sd_name);
+    else
+      cupsFilePuts(fp, \"DNSSDName\\n\");
+")

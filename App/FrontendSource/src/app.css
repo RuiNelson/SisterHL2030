@@ -297,6 +297,38 @@ h1.doc-heading {
   gap: var(--space-2);
 }
 
+/* AirPrint: what the printer is doing now, then, under a rule, the settings being edited. */
+.airprint__part {
+  max-width: 480px;
+}
+.airprint__part--settings {
+  margin-top: var(--space-5);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--rule);
+}
+.airprint__heading {
+  margin: 0 0 var(--space-2);
+  font-size: 14px;
+  line-height: 18px;
+  font-weight: normal;
+  font-style: italic;
+  color: var(--ink-500);
+}
+.airprint__status {
+  margin: 0;
+  font-size: 16px;
+  line-height: 28px;
+}
+.airprint__note {
+  margin: 0;
+  font-size: 14px;
+  font-style: italic;
+  color: var(--ink-500);
+}
+.airprint__name {
+  margin-top: var(--space-4);
+}
+
 /* Ink */
 .ink {
   display: flex;

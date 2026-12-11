@@ -21,6 +21,16 @@ struct PrinterSettings: Codable, Equatable, Sendable {
     /// The size each style with a size setting dithers at, in printer dots, by the setting's attribute: such as
     /// `halftone-cell` for Halftone's cell. Every style the encoder lists has its own, kept while another is chosen.
     var sizes: [String: Int]
+    /// Whether the printer is announced on the network by Bonjour, which is how iPhones, iPads and other Macs find it
+    /// for AirPrint. Printing from this Mac doesn't need it.
+    var airPrint: Bool
+    /// The name it is announced under, which AirPrint shows. Kept while AirPrint is off, for turning it back on.
+    var airPrintName: String
+
+    /// The name the driver announces a printer under until someone changes it.
+    static let defaultAirPrintName = "Brother HL-2030"
+    /// The longest name Bonjour takes, in bytes of UTF-8: a DNS-SD instance name is one DNS label.
+    static let airPrintNameLimit = 63
 
     /// What a printer nobody has adjusted prints with: the driver's own defaults.
     static let defaults = PrinterSettings(
@@ -30,7 +40,9 @@ struct PrinterSettings: Codable, Equatable, Sendable {
         tonerSaveFine: false,
         inkMidPoint: 50,
         inkSaturationPoint: 100,
-        sizes: Dictionary(uniqueKeysWithValues: Dithering.sizes.map { ($0.attribute, $0.calibrated) })
+        sizes: Dictionary(uniqueKeysWithValues: Dithering.sizes.map { ($0.attribute, $0.calibrated) }),
+        airPrint: true,
+        airPrintName: defaultAirPrintName
     )
 
     /// The printer's attributes that hold the settings, for Get-Printer-Attributes. `print-style-supported` comes
@@ -43,6 +55,7 @@ struct PrinterSettings: Codable, Equatable, Sendable {
         "toner-save-fine-default",
         "ink-mid-point-default",
         "ink-saturation-point-default",
+        "printer-dns-sd-name",
     ] + Dithering.sizes.map { "\($0.attribute)-default" }
 
     /// The styles the driver offers, in its order, from a Get-Printer-Attributes response.
@@ -53,6 +66,21 @@ struct PrinterSettings: Codable, Equatable, Sendable {
     /// The size `style` dithers at, or `nil` for a style without a size setting.
     func size(of style: String) -> Int? {
         Dithering.size(of: style).map { sizes[$0.attribute] ?? $0.calibrated }
+    }
+
+    /// What the driver announces the printer as: the name without the spaces around it, or the default name for none;
+    /// "" when AirPrint is off. This is `printer-dns-sd-name`.
+    var announcedName: String {
+        guard airPrint else {
+            return ""
+        }
+        let name = airPrintName.trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty ? Self.defaultAirPrintName : name
+    }
+
+    /// Whether Bonjour takes `announcedName`: at most 63 bytes.
+    var isAirPrintNameValid: Bool {
+        announcedName.utf8.count <= Self.airPrintNameLimit
     }
 
     /// Whether the driver can draw the ink curve: a saturation point above 0 and up to 100 %, and a mid point above 0
@@ -80,9 +108,20 @@ struct PrinterSettings: Codable, Equatable, Sendable {
             attribute("toner-save-fine-default", .boolean(tonerSaveFine)),
             attribute("ink-mid-point-default", .integer(Self.tenths(inkMidPoint))),
             attribute("ink-saturation-point-default", .integer(Self.tenths(inkSaturationPoint))),
+            attribute("printer-dns-sd-name", .string(tag: IPPTag.name, announcedName)),
         ] + Dithering.sizes.map { size in
             attribute("\(size.attribute)-default", .integer(Int32(clamping: sizes[size.attribute] ?? size.calibrated)))
         }
+    }
+
+    /// The settings as Set-Printer-Attributes takes them to replace `current`, the printer's as last read: all of
+    /// them, but the Bonjour name only when it changes, since announcing the same name again takes the printer off
+    /// the network for a moment.
+    func attributes(changing current: PrinterSettings?) -> [IPPAttribute] {
+        guard let current, current.announcedName == announcedName else {
+            return attributes
+        }
+        return attributes.filter { $0.name != "printer-dns-sd-name" }
     }
 
     /// Creates settings from their values.
@@ -93,7 +132,9 @@ struct PrinterSettings: Codable, Equatable, Sendable {
         tonerSaveFine: Bool,
         inkMidPoint: Double,
         inkSaturationPoint: Double,
-        sizes: [String: Int]
+        sizes: [String: Int],
+        airPrint: Bool = true,
+        airPrintName: String = defaultAirPrintName
     ) {
         self.style = style
         self.tonerSaveDraft = tonerSaveDraft
@@ -102,6 +143,8 @@ struct PrinterSettings: Codable, Equatable, Sendable {
         self.inkMidPoint = inkMidPoint
         self.inkSaturationPoint = inkSaturationPoint
         self.sizes = sizes
+        self.airPrint = airPrint
+        self.airPrintName = airPrintName
     }
 
     /// Reads the settings from a Get-Printer-Attributes response.
@@ -140,5 +183,10 @@ struct PrinterSettings: Codable, Equatable, Sendable {
                 (size.attribute, size.calibrated)
             }
         })
+        // No name is AirPrint off. The name is kept as the driver reports it, which may be one PAPPL chose after
+        // another device took the one asked for, such as "Brother HL-2030 (2)".
+        let announced = response.values("printer-dns-sd-name")?.first?.text ?? defaults.airPrintName
+        airPrint = !announced.isEmpty
+        airPrintName = announced.isEmpty ? defaults.airPrintName : announced
     }
 }

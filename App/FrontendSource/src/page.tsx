@@ -4,6 +4,7 @@ import thumbDown from './assets/thumb-down.svg?raw'
 import thumbUp from './assets/thumb-up.svg?raw'
 import {
   MainWindow,
+  type AirPrintStatus,
   type DitheringSize,
   type DitheringStyle,
   type DriverState,
@@ -18,6 +19,7 @@ const initial: MainWindowView = {
   styles: [],
   dithering: [],
   supplies: [],
+  airPrint: { visibility: 'unknown' },
   failed: false,
 }
 
@@ -65,7 +67,7 @@ const toInkStep = (value: number) => Math.round(value / inkStep) * inkStep
 const inkLabel = (value: number) => `${value.toFixed(1)} %`
 
 /** The sections of the sidebar. */
-type Section = 'status' | 'style' | 'toner' | 'ink'
+type Section = 'status' | 'style' | 'toner' | 'ink' | 'airprint'
 
 /** Changes some of the settings being edited. */
 type Change = (part: Partial<PrinterSettings>) => void
@@ -89,6 +91,8 @@ export function Page() {
 
   const busy = view.activity !== undefined
   const changed = draft !== undefined && JSON.stringify(draft) !== savedJSON
+  // A name Bonjour won't take can't be saved; the AirPrint section says why.
+  const savable = changed && !(draft.airPrint && airPrintNameTooLong(draft.airPrintName))
   const change: Change = (part) => draft && setDraft({ ...draft, ...part })
   const save = () => draft && connected && MainWindow.apply(draft)
   // The calibration page waits for the user to confirm it.
@@ -122,7 +126,7 @@ export function Page() {
         >
           Revert
         </button>
-        <button type="button" className="soho-btn soho-btn--primary" disabled={busy || !changed} onClick={save}>
+        <button type="button" className="soho-btn soho-btn--primary" disabled={busy || !savable} onClick={save}>
           Save
         </button>
       </header>
@@ -145,6 +149,9 @@ export function Page() {
           <Item section="ink" current={section} onSelect={setSection}>
             Ink Levels
           </Item>
+          <Item section="airprint" current={section} onSelect={setSection}>
+            AirPrint
+          </Item>
         </div>
       </nav>
 
@@ -161,6 +168,7 @@ export function Page() {
             onPrint={() => setConfirmingPrint(true)}
           />
         )}
+        {section === 'airprint' && draft && <AirPrint status={view.airPrint} settings={draft} change={change} />}
       </main>
 
       {draft && (
@@ -524,6 +532,93 @@ function Toner({ settings, change }: { settings: PrinterSettings; change: Change
             onChange={(e) => change({ tonerSaveFine: e.target.checked })}
           />
           Fine
+        </label>
+      </div>
+    </section>
+  )
+}
+
+/** The longest AirPrint name, in bytes of UTF-8: Bonjour takes one DNS label. */
+const airPrintNameLimit = 63
+
+/** Whether Bonjour won't take a name, counted as the driver gets it: without the spaces around it. */
+const airPrintNameTooLong = (name: string) => new TextEncoder().encode(name.trim()).length > airPrintNameLimit
+
+/** What the app found looking for the printer on the network, in a few words. */
+function visibility(status: AirPrintStatus): string {
+  switch (status.visibility) {
+    case 'unknown':
+      return 'Checking…'
+    case 'off':
+      return 'AirPrint is off.'
+    case 'looking':
+      return `Looking for “${status.name}”…`
+    case 'visible':
+      return `Ready. Nearby devices can see “${status.name}”.`
+    case 'missing':
+      return `Nearby devices can't see “${status.name}” right now.`
+    case 'notAllowed':
+      return 'Can’t check without permission. Allow Sister HL2030 in System Settings › Privacy & Security › Local Network.'
+  }
+}
+
+/**
+ * AirPrint: whether the driver announces the printer on the network, which is how iPhones, iPads and other Macs find
+ * it, and the name they show; and whether the app, looking as they do, finds it there. Printing from this Mac goes
+ * straight to the driver and needs none of it.
+ */
+function AirPrint({
+  status,
+  settings,
+  change,
+}: {
+  status: AirPrintStatus
+  settings: PrinterSettings
+  change: Change
+}) {
+  // macOS asks the user, the first time, whether the app may look on the local network: only once this is shown.
+  useEffect(() => {
+    if (connected) MainWindow.lookForAirPrint()
+  }, [])
+  const tooLong = settings.airPrint && airPrintNameTooLong(settings.airPrintName)
+
+  return (
+    <section>
+      <h1 className="doc-heading">AirPrint</h1>
+      <p className="lead">Let iPhones, iPads and other Macs print to your HL-2030 over Wi‑Fi.</p>
+      {/* What the printer is doing now, as saved, apart from the settings being edited below it. */}
+      <div className="airprint__part">
+        <h2 className="airprint__heading">Right Now</h2>
+        <p className="airprint__status">{visibility(status)}</p>
+        {status.visibility !== 'off' && (
+          <p className="airprint__note">This Mac needs to stay on and awake for others to print.</p>
+        )}
+      </div>
+      <div className="airprint__part airprint__part--settings">
+        <h2 className="airprint__heading">Settings</h2>
+        <div className="checks">
+          <label className="soho-check">
+            <input
+              type="checkbox"
+              checked={settings.airPrint}
+              onChange={(e) => change({ airPrint: e.target.checked })}
+            />
+            Share this printer
+          </label>
+        </div>
+        <label className={`soho-field airprint__name${tooLong ? ' soho-field--error' : ''}`}>
+          <span className="soho-field__label">Printer Name</span>
+          <input
+            className="soho-field__input"
+            type="text"
+            value={settings.airPrintName}
+            disabled={!settings.airPrint}
+            spellCheck={false}
+            onChange={(e) => change({ airPrintName: e.target.value })}
+          />
+          <span className="soho-field__hint">
+            {tooLong ? 'That name is too long. Try something shorter.' : 'The name people see when they choose a printer.'}
+          </span>
         </label>
       </div>
     </section>

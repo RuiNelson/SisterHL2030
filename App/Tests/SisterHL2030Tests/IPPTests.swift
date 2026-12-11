@@ -87,6 +87,56 @@ struct IPPTests {
         #expect(settings.inkMidPoint == PrinterSettings.defaults.inkMidPoint)
     }
 
+    @Test func readsAndWritesTheAirPrintName() throws {
+        func read(_ name: String?) -> PrinterSettings {
+            let attributes = name.map { [IPPAttribute(
+                group: IPPTag.printerAttributes,
+                name: "printer-dns-sd-name",
+                values: [.string(tag: IPPTag.name, $0)]
+            )] } ?? []
+            return PrinterSettings(response: IPPMessage(code: 0, requestID: 1, attributes: attributes))
+        }
+        // No name is AirPrint off, and the name to turn it back on with is the default.
+        #expect(!read("").airPrint && read("").airPrintName == PrinterSettings.defaultAirPrintName)
+        #expect(read("Sala ⭑").airPrint && read("Sala ⭑").airPrintName == "Sala ⭑")
+        #expect(read(nil) == PrinterSettings.defaults)
+
+        var settings = PrinterSettings.defaults
+        settings.airPrintName = "  Sala  "
+        #expect(settings.announcedName == "Sala")
+        settings.airPrintName = " "
+        #expect(settings.announcedName == PrinterSettings.defaultAirPrintName)
+        settings.airPrint = false
+        #expect(settings.announcedName == "")
+
+        // Bonjour takes 63 bytes: 63 letters, or 31 two-byte ones, but not 32.
+        settings.airPrint = true
+        settings.airPrintName = String(repeating: "a", count: 63)
+        #expect(settings.isAirPrintNameValid)
+        settings.airPrintName = String(repeating: "é", count: 31)
+        #expect(settings.isAirPrintNameValid)
+        settings.airPrintName = String(repeating: "é", count: 32)
+        #expect(!settings.isAirPrintNameValid)
+    }
+
+    @Test func sendsTheAirPrintNameOnlyWhenItChanges() {
+        let current = PrinterSettings.defaults
+        func sendsName(_ settings: PrinterSettings) -> Bool {
+            settings.attributes(changing: current).contains { $0.name == "printer-dns-sd-name" }
+        }
+        var other = current
+        other.tonerSaveFine = true
+        #expect(!sendsName(other))
+        other.airPrintName = PrinterSettings.defaultAirPrintName + " "
+        #expect(!sendsName(other), "the same name, as announced")
+        other.airPrintName = "Sala"
+        #expect(sendsName(other))
+        other = current
+        other.airPrint = false
+        #expect(sendsName(other))
+        #expect(current.attributes(changing: nil).contains { $0.name == "printer-dns-sd-name" })
+    }
+
     @Test func writesEverySettingItReads() throws {
         var settings = PrinterSettings.defaults
         settings.style = "newspaper"

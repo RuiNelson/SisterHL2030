@@ -153,7 +153,7 @@ if(SISTER_WITH_PAPPL)
   # the next cmake run rebuilds libpappl instead of reusing a fat/AppKit build.
   # The architecture is part of the value, so re-pointing a build tree at the
   # other one rebuilds it too.
-  set(PAPPL_STAMP_VALUE "text-9-${PAPPL_ARCH}-macos${CMAKE_OSX_DEPLOYMENT_TARGET}")
+  set(PAPPL_STAMP_VALUE "text-10-${PAPPL_ARCH}-macos${CMAKE_OSX_DEPLOYMENT_TARGET}")
   set(PAPPL_STAMP ${PAPPL_PREFIX}/.sister-pappl-stamp)
 
   set(_pappl_stamp_now "")
