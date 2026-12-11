@@ -145,15 +145,16 @@ if(SISTER_WITH_PAPPL)
   endif()
   set(PAPPL_ARCH ${CMAKE_OSX_ARCHITECTURES})
 
-  set(PAPPL_VERSION 1.4.12)
-  set(PAPPL_SHA256 1684c4e06446e9f7d93a39729fa0ba56f07a4007560080fdad7d0e2076a3615f)
+  set(PAPPL_VERSION 1.4.13)
+  set(PAPPL_SHA256 f8d955949dfe7f9377e65df7f280df6789d8a5c0ac3566ce346dfc2fd1cbc79e)
   set(PAPPL_PREFIX ${CMAKE_BINARY_DIR}/pappl)
   set(PAPPL_PC ${PAPPL_PREFIX}/lib/pkgconfig/pappl.pc)
   # Bump when cmake/patch_pappl_idle.cmake or the configure line changes so
   # the next cmake run rebuilds libpappl instead of reusing a fat/AppKit build.
-  # The architecture is part of the value, so re-pointing a build tree at the
-  # other one rebuilds it too.
-  set(PAPPL_STAMP_VALUE "text-10-${PAPPL_ARCH}-macos${CMAKE_OSX_DEPLOYMENT_TARGET}")
+  # The version and the architecture are part of the value, so bumping
+  # PAPPL_VERSION or re-pointing a build tree at the other architecture
+  # rebuilds it too.
+  set(PAPPL_STAMP_VALUE "text-11-${PAPPL_VERSION}-${PAPPL_ARCH}-macos${CMAKE_OSX_DEPLOYMENT_TARGET}")
   set(PAPPL_STAMP ${PAPPL_PREFIX}/.sister-pappl-stamp)
 
   set(_pappl_stamp_now "")

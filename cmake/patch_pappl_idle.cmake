@@ -15,7 +15,8 @@
 # It also carries behavioural fixes that are not about size: the device read
 # timeouts, which upstream sets to ten seconds; the short-write loop in
 # pappl_write(); the CLI's misplaced printer-uri, which broke `modify -u`;
-# and a printer-dns-sd-name that can be set and turned off (all below).
+# a printer-dns-sd-name that can be set and turned off; and 1.4.13's
+# listener pause, which stalled new connections (all below).
 #
 # Inputs: PAPPL_SRC (required), PAPPL_MAKEDEFS (optional, post-configure),
 # PAPPL_ARCH (arm64 or x86_64; default arm64, used with PAPPL_MAKEDEFS)
@@ -326,6 +327,20 @@ sister_replace("${PAPPL_SRC}/pappl/system.c"
   // Loop until we are shutdown or have a hard error...
   papplLog(system, PAPPL_LOGLEVEL_DEBUG, \"Entering run loop.\");
 ")
+
+# 1.4.13 pauses the listeners whenever they are listening, not only when the
+# server is full, so they flip off and on with every pass of the run loop. On
+# an "off" pass poll() watches no listener and sleeps until the next timer, up
+# to 30 seconds, while a new connection waits: the CLI's `add` against a fresh
+# server timed out, and so would the print dialog's queries. Upstream fixed it
+# on the v1.4.x branch after the release; this is that fix.
+sister_replace("${PAPPL_SRC}/pappl/system.c"
+"    else if (system->listeners[0].events)
+    {
+      // Pause listening"
+"    else if (system->num_clients >= system->max_clients && system->listeners[0].events)
+    {
+      // Pause listening")
 
 sister_replace("${PAPPL_SRC}/pappl/printer.c"
 "  // Add socket listeners...

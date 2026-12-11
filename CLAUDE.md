@@ -380,9 +380,10 @@ python3 Scripts/_fake_printer.py 9199 --toner=low &
 - **`sister-printer-app modify -u` takes the printer's URI, not the
   system's.** With `-u` the CLI addresses exactly that URI and ignores `-d`,
   so `-u ipp://localhost:8631/ -d Brother_HL_2030` changes nothing; use
-  `-u ipp://localhost:8631/ipp/print/Brother_HL_2030`. Upstream 1.4.12 also
-  put `printer-uri` in the wrong IPP group for `modify`/`pause`/`resume`, so
-  every `-u` form failed with "Unsupported printer-uri uri value" —
+  `-u ipp://localhost:8631/ipp/print/Brother_HL_2030`. Upstream (still in
+  1.4.13) also puts `printer-uri` in the wrong IPP group for
+  `modify`/`pause`/`resume`, so every `-u` form fails with "Unsupported
+  printer-uri uri value" —
   `patch_pappl_idle.cmake` fixes that. `modify -v` cannot work at all, with
   any URI: PAPPL accepts `smi55357-device-uri` only on Create-Printer
   (`printer-ipp.c`), so the installers' `modify … -v` refresh is a no-op
