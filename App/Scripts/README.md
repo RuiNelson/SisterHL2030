@@ -4,7 +4,7 @@ The scripts need `sdgen`, `sdcassette`, `sdbundler`, Node.js with `npm` and Pyth
 
 | Script | What it does and when to use it |
 |---|---|
-| `BuildFrontend.py` | Compiles the page: generates the TypeScript of the window with `sdgen`, installs the dependencies if they're missing, and builds it with Vite from `FrontendSource` into `Sources/Frontend`. Use it after changing the page. |
+| `BuildFrontend.py` | Compiles the page: generates the TypeScript of the window with `sdgen`, scales the test target the samples are dithered from, writes a stand-in `Sources/SDBundlerMailbox/AppIdentity.swift` if there is none (sdbundler writes the real one, and neither is committed), installs the dependencies if they're missing, and builds it with Vite from `FrontendSource` into `Sources/Frontend`. Use it after changing the page. |
 | `Gen.py` | Runs `sdgen` once, which generates the TypeScript of the window from its Swift declarations, into `FrontendSource/src/bridge`. |
 | `HotGen.py` | Runs `sdgen` with its watch option, which generates it again whenever those declarations change. |
 | `Run.py` | Compiles the page, packs it into the cassette, and runs the debug build, which has no bundle. Use it to try the app. |

@@ -477,8 +477,11 @@ and leaves `/Applications` empty.
 driver's (`#GitTag` would read the previous release, since packages are
 built before the tag), and signs it with the binaries' identity. So the
 packaging script now also needs `sdgen`, `sdcassette`, `sdbundler` and
-`npm` on the `PATH`, and it rewrites the committed
-`App/Sources/SDBundlerMailbox/AppIdentity.swift` with that version. It
+`npm` on the `PATH`, and it rewrites
+`App/Sources/SDBundlerMailbox/AppIdentity.swift` with that version. That
+file is not committed, since its version carries the commit; when it is
+missing, `App/Scripts/BuildFrontend.py` writes a stand-in so a clone
+compiles. It
 deletes `App/.bundlerBuild` first, so a release builds the app from
 nothing, and refuses an app whose resources are anything but its one
 `test_target.png`.

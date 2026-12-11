@@ -13,3 +13,7 @@ Package.resolved
 
 # The release profile Scripts/build_distribution_packages.sh writes for a moment, with the driver's version
 /.ReleaseDistribute.yaml
+
+# The identity sdbundler writes each time it makes the app. Its version carries the commit, so it would change with
+# every commit; Scripts/BuildFrontend.py writes a stand-in when it's missing, so that a clone compiles.
+/Sources/SDBundlerMailbox/AppIdentity.swift

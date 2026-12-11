@@ -26,7 +26,8 @@ FrontendSource/src/soho/        the Escritório SOHO design system's CSS and tok
 Scripts/                        see Scripts/README.md
 Sources/Frontend/               the compiled page, packed into the cassette (not committed)
 Sources/FrontendCassette/       the cassette and the C file that embeds it (not committed)
-Sources/SDBundlerMailbox/       the app's identity, written by sdbundler
+Sources/SDBundlerMailbox/       the app's identity, written by sdbundler, or a stand-in by BuildFrontend.py (not
+                                committed)
 Sources/SisterHL2030/           the Swift app
 Sources/SisterHL2030/Model/     the IPP client, the settings, the supplies, the driver's state, the calibration page, the
                                 dithering samples
