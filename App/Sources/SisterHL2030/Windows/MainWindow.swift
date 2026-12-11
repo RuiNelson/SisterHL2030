@@ -61,8 +61,9 @@ final class MainWindow: Window {
     private let airPrintBrowser = AirPrintBrowser()
     /// Since when the name has been looked for: Bonjour takes a few seconds to see a new one.
     private var lookingSince = Date()
-    /// How long a name may take to show up before the page says it isn't there.
-    private static let airPrintPatience: Duration = .seconds(5)
+    /// How long a name may take to show up before the page says it isn't there, in seconds: a `TimeInterval`, not a
+    /// `Duration`, which macOS 12 doesn't have.
+    private static let airPrintPatience: TimeInterval = 5
     /// What the app is doing now.
     private var activity: String?
     /// The last outcome, and whether it was a failure.
@@ -92,6 +93,11 @@ final class MainWindow: Window {
     /// Closes the window, which ends the app: the page's own close button, since the window has no title bar.
     @Invocable func closeWindow() {
         close()
+    }
+
+    /// Puts the window in the Dock: the page's own minimise button, since the window has no title bar.
+    @Invocable func minimizeWindow() {
+        minimize()
     }
 
     /// Forgets the last outcome: the page's OK on the dialog that showed it.
@@ -252,7 +258,7 @@ final class MainWindow: Window {
     private func startLooking() {
         lookingSince = Date()
         Task {
-            try? await Task.sleep(for: Self.airPrintPatience)
+            try? await Task.sleep(nanoseconds: UInt64(Self.airPrintPatience * 1_000_000_000))
             publish()
         }
     }
@@ -271,7 +277,7 @@ final class MainWindow: Window {
         if airPrintBrowser.denied {
             return AirPrintStatus(visibility: .notAllowed, name: name)
         }
-        let waited = Duration.seconds(Date().timeIntervalSince(lookingSince))
+        let waited = Date().timeIntervalSince(lookingSince)
         return AirPrintStatus(
             visibility: !airPrintBrowser.isLooking || waited < Self.airPrintPatience ? .looking : .missing,
             name: name

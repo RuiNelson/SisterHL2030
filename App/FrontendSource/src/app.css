@@ -44,9 +44,15 @@ body {
 .lights > button {
   cursor: pointer;
 }
-.lights > button:hover {
-  border-color: var(--ink-700);
-  background: var(--ink-300);
+/* On hover each light takes the colour of what it does, in pastel: red to close, the post-it's yellow to minimise.
+   The third light, which does nothing, stays as it is. */
+.lights > button[aria-label='Close']:hover {
+  border-color: #e0857c;
+  background: #f6b8b1;
+}
+.lights > button[aria-label='Minimize']:hover {
+  border-color: var(--postit-edge);
+  background: var(--postit);
 }
 
 /* Sidebar entries are buttons rather than links, so they keep their clicks inside the drag region. */
@@ -433,7 +439,14 @@ h1.doc-heading {
   line-height: 24px;
 }
 .dialog::backdrop {
-  background: color-mix(in srgb, var(--ink-900) 20%, transparent);
+  /* --ink-900 at 20 %, spelled out: macOS 12's WebKit has no color-mix(), and its backdrops don't inherit the page's
+     custom properties either. */
+  background: rgba(31, 31, 31, 0.2);
+}
+@media (prefers-color-scheme: dark) {
+  .dialog::backdrop {
+    background: rgba(236, 235, 230, 0.2);
+  }
 }
 .dialog__title {
   margin: 0 0 var(--space-3);

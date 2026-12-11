@@ -76,7 +76,7 @@ quality modes, AirPrint, supply levels — is identical either way.
   greys it has, from 5 to 257; out of the box it is 8 × 8, with 65.
 
 To switch, open **Sister HL2030** from Applications on the Mac the printer is
-plugged into; the installer puts it there on macOS 14 or later, and it needs
+plugged into; the installer puts it there on macOS 12.3 or later, and it needs
 no administrator password. On any version, the driver's own page at
 <http://localhost:8631/> does the same: choose the printer, then **Printing
 Defaults**, and change **Print style**. The next page you print uses it.

@@ -510,7 +510,7 @@ Quality mapping lives in `requested_resolution()` in the filter and
 
 ## The app
 
-`App/` is the Sister HL2030 app, a SwiftDuet (macOS 14) package with a
+`App/` is the Sister HL2030 app, a SwiftDuet (macOS 12.3) package with a
 Vite/React-TS page in a static cassette; `App/README.md` has its layout and
 `App/Scripts/README.md` its scripts. It **never runs as root and never
 installs anything**: it reads `/Library/Printers/SisterHL2030/VERSION`, and
@@ -544,7 +544,13 @@ into the toner nearest its ink level. Installing and removing
 stay the packages' job: `InstallSisterDrivers.pkg` has a second component,
 `com.ruinelson.sisterhl2030.pkg.app`, that puts the app in `/Applications`,
 and the uninstall scripts delete it. The distribution selects that
-component only on macOS 14 or later, so the driver still installs from 11.
+component only on macOS 12.3 or later, so the driver still installs from 11.
+12.3 rather than SwiftDuet's own 12.0 because the page needs `<dialog>`,
+which macOS 12's WebKit gained in 12.3; Vite builds the page for that
+WebKit (`build.target` is `safari15.4`), so a newer CSS or JS feature is
+lowered or must be spelled out, as the dialog backdrop's `color-mix()` was.
+The app keeps to macOS 12's APIs too: time is `TimeInterval`, not
+`Duration`, which is macOS 13.
 Its component plist sets `BundleIsRelocatable` to false; without that,
 Installer.app "upgrades" any other copy of the bundle it finds on the disk
 and leaves `/Applications` empty.

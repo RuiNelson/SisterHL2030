@@ -176,6 +176,11 @@ export const MainWindow = Object.freeze({
     return be.invoke("closeWindow", {}) as Promise<void>
   },
 
+  /** Puts the window in the Dock: the page's own minimise button, since the window has no title bar. */
+  minimizeWindow(): Promise<void> {
+    return be.invoke("minimizeWindow", {}) as Promise<void>
+  },
+
   /** Forgets the last outcome: the page's OK on the dialog that showed it. */
   dismissMessage(): Promise<void> {
     return be.invoke("dismissMessage", {}) as Promise<void>

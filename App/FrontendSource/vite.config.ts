@@ -14,6 +14,9 @@ export default defineConfig({
   build: {
     outDir: '../Sources/Frontend',
     emptyOutDir: false,
+    // The app runs from macOS 12.3, whose WebKit is Safari 15.4's: Vite's own default would leave in syntax and CSS
+    // that it can't read.
+    target: 'safari15.4',
     rollupOptions: {
       input: {
         main: page('main'),

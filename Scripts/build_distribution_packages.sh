@@ -32,8 +32,9 @@
 # pane (resources-install/*.lproj), so Installer.app shows it first in the
 # user's language. It holds two components: the driver, and the Sister
 # HL2030 app (App/), which changes the driver's settings with no
-# administrator. The app needs macOS 14, as SwiftDuet does, so the
-# distribution installs it only there; the driver still runs from macOS 11.
+# administrator. The app needs macOS 12.3, whose WebKit is the first of
+# macOS 12 that its page runs in, so the distribution installs it only
+# there; the driver still runs from macOS 11.
 # Building the app needs SwiftDuet's tools (sdgen, sdcassette, sdbundler) and
 # Node.js on the PATH: see App/README.md.
 #
@@ -368,10 +369,11 @@ sdcassette pack "$APP_SRC/Sources/Frontend" \
 app_profile="$APP_SRC/.ReleaseDistribute.yaml"
 sed "s/^  Version: .*/  Version: \"$VERSION\"/" "$APP_SRC/Distribute.yaml" > "$app_profile"
 # A release builds the app from nothing. SwiftPM never deletes a resource
-# bundle once a target stops declaring resources, and sdbundler copies every
-# bundle named after one of the app's targets, so a stale one in
-# .bundlerBuild would ship inside the app: one did, with the driver payload
-# and the root install script the app carried before it stopped installing.
+# bundle once a target stops declaring resources, so a stale one in
+# .bundlerBuild once shipped inside the app, with the driver payload and the
+# root install script the app carried before it stopped installing.
+# sdbundler removes them itself from SwiftDuet 0.4.0; the release still
+# starts clean, and the check below still looks.
 rm -rf "$APP_SRC/.bundlerBuild"
 ( cd "$APP_SRC" && sdbundler Package.swift .ReleaseDistribute.yaml -p Mac -o Distributables --force )
 rm -f "$app_profile"
@@ -415,7 +417,7 @@ pkgbuild_signed \
 
 # Wraps the components in a distribution package so Installer.app shows a
 # welcome pane first (connect the printer, uninstall Brother's drivers, the
-# two print styles), and installs the app only on macOS 14 or later. The
+# two print styles), and installs the app only on macOS 12.3 or later. The
 # pane text is localized via .lproj folders, picked automatically to match
 # the user's language.
 echo "Building InstallSisterDrivers.pkg ($VERSION)…"

@@ -9,9 +9,10 @@ let swiftSettings: [SwiftSetting] = [
 
 let package = Package(
     name: "SisterHL2030",
-    platforms: [.macOS(.v14)],
+    // macOS 12.3, not 12.0: its WebKit is the first of macOS 12 with <dialog>, which the page uses.
+    platforms: [.macOS("12.3")],
     dependencies: [
-        .package(url: "https://github.com/SwiftDuet/SwiftDuet.git", from: "0.3.1"),
+        .package(url: "https://github.com/SwiftDuet/SwiftDuet.git", from: "0.4.0"),
         // The driver's encoder, linked statically: the app dithers its samples with the code the driver prints with.
         // Its package is the folder src, so SwiftPM knows it as "src".
         .package(path: "../src"),

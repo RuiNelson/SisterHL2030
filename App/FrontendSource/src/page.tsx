@@ -107,9 +107,9 @@ export function Page() {
     <div className="app soho-window soho-ui">
       <header className="soho-toolbar" data-be-drag>
         <div className="lights" aria-label="Window">
-          <button type="button" aria-label="Close" onClick={() => connected && MainWindow.closeWindow()} />
-          {/* SwiftDuet will minimise a frameless window; until then this light does nothing. */}
-          <button type="button" aria-label="Minimize" />
+          <button type="button" aria-label="Close" title="Close" onClick={() => connected && MainWindow.closeWindow()} />
+          <button type="button" aria-label="Minimize" title="Minimize" onClick={() => connected && MainWindow.minimizeWindow()} />
+          {/* The window has a fixed size, so it has nothing to zoom to: its third light is only drawn. */}
           <span aria-hidden="true" />
         </div>
         <span className="soho-toolbar__title">Sister HL2030</span>
