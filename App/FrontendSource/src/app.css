@@ -136,7 +136,7 @@ h1.doc-heading {
   overflow: visible;
   filter: drop-shadow(0 0 0.6px currentColor);
 }
-.verdict--red .verdict__hand {
+.verdict--empty .verdict__hand {
   color: var(--red-pen);
 }
 

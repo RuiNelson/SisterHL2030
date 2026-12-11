@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import thumbDown from './assets/thumb-down.svg?raw'
 import thumbUp from './assets/thumb-up.svg?raw'
+import warning from './assets/warning.svg?raw'
 import {
   MainWindow,
   type AirPrintStatus,
@@ -359,17 +360,24 @@ function Status({ view, busy }: { view: MainWindowView; busy: boolean }) {
 }
 
 /**
- * The toner as a thumb up or down. Its sensor only knows OK, low and empty, which the driver
- * reports as 100, 15 and 0, so a percentage would claim a precision it doesn't have.
+ * The toner as a sign: a thumb up when OK, a warning triangle when low, a thumb down in red pen when empty. Its
+ * sensor only knows those three, which the driver reports as 100, 15 and 0, so a percentage would claim a precision
+ * it doesn't have.
  */
 function TonerVerdict({ supply }: { supply: Supply }) {
-  const ok = supply.level > 15
-  const word = ok ? 'OK' : supply.level === 0 ? 'Empty' : 'Low'
+  const state = supply.level > 15 ? 'ok' : supply.level > 0 ? 'low' : 'empty'
+  const { word, sign } = {
+    ok: { word: 'OK', sign: thumbUp },
+    low: { word: 'Low', sign: warning },
+    empty: { word: 'Empty', sign: thumbDown },
+  }[state]
   return (
-    <div className={`verdict${ok ? '' : ' verdict--red'}`} role="img" aria-label={`${supply.name}: ${word}`}>
-      <span className="verdict__hand" aria-hidden="true" dangerouslySetInnerHTML={{ __html: ok ? thumbUp : thumbDown }} />
+    <div className={`verdict verdict--${state}`} role="img" aria-label={`${supply.name}: ${word}`}>
+      <span className="verdict__hand" aria-hidden="true" dangerouslySetInnerHTML={{ __html: sign }} />
       <span className="soho-percent__label">{supply.name}</span>
-      <span className="soho-percent__value">{word}</span>
+      <span className="soho-percent__value">
+        {state === 'low' ? <mark className="soho-hl">{word}</mark> : word}
+      </span>
     </div>
   )
 }

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+<title>Warning</title>
+<path d="M28.55 13.01A4 4 0 0 1 35.45 13.01L55.55 47.99A4 4 0 0 1 52.07 54H11.93A4 4 0 0 1 8.45 47.99Z"/>
+<path d="M32 25v12"/>
+<circle cx="32" cy="45" r="2.25" fill="currentColor" stroke="none"/>
+</svg>
