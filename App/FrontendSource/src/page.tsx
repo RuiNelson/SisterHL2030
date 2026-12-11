@@ -460,11 +460,10 @@ function Style({ view, settings, change }: { view: MainWindowView; settings: Pri
             <figcaption>Simulated at 600 dpi, one screen pixel per dot: 1.33 × 0.93 inches.</figcaption>
           </figure>
           {chosen.hasCell && (
-            <Slider
+            <Ruler
               label="Cell Size"
               min={view.cellMin}
               max={view.cellMax}
-              step={1}
               value={cell}
               format={(value) => `${value} (${linesPerInch(value)} lpi)`}
               onChange={(halftoneCell) => change({ halftoneCell })}
@@ -621,6 +620,78 @@ function Slider({
         style={{ '--fill': `${fill}%` } as CSSProperties}
         onChange={(e) => onChange(Math.round(Number(e.target.value) / step) * step)}
       />
+    </label>
+  )
+}
+
+/** How a ruler divides each of its steps: a mark every tenth, a longer one at the half. */
+const rulerDivisions = 10
+
+/**
+ * A slider over whole numbers drawn as a ruler: a double-headed arrow graduated in tenths of a step, every value
+ * numbered under its mark, and the design system's paper tab as the cursor. It has no highlighter fill, since a
+ * cell size is a size, not an amount.
+ */
+function Ruler({
+  label,
+  min,
+  max,
+  value,
+  onChange,
+  format,
+}: {
+  label: string
+  min: number
+  max: number
+  value: number
+  onChange: (value: number) => void
+  format: (value: number) => string
+}) {
+  const span = max - min
+  /** Where a value sits along the cursor's travel, from 0 to 1. */
+  const at = (v: number) => ({ '--at': span > 0 ? (v - min) / span : 0 }) as CSSProperties
+  const marks = Array.from({ length: span * rulerDivisions + 1 }, (_, i) => i)
+  const numbers = Array.from({ length: span + 1 }, (_, i) => min + i)
+  return (
+    <label className="soho-slider ruler">
+      <span className="soho-slider__head">
+        <span className="soho-slider__label">{label}</span>
+        <output className="soho-slider__value">{format(value)}</output>
+      </span>
+      <span className="ruler__body">
+        <span className="ruler__scale" aria-hidden="true">
+          <span className="ruler__shaft" />
+          <svg className="ruler__wedge ruler__wedge--start" viewBox="0 0 12 9">
+            <path d="M0 4.5 L12 0 V9 Z" />
+          </svg>
+          <svg className="ruler__wedge ruler__wedge--end" viewBox="0 0 12 9">
+            <path d="M12 4.5 L0 0 V9 Z" />
+          </svg>
+          {marks.map((i) => (
+            <span
+              key={i}
+              className={`ruler__mark${
+                i % rulerDivisions === 0 ? ' ruler__mark--whole' : i % (rulerDivisions / 2) === 0 ? ' ruler__mark--half' : ''
+              }`}
+              style={at(min + i / rulerDivisions)}
+            />
+          ))}
+          {numbers.map((n) => (
+            <span key={n} className={`ruler__number${n === value ? ' is-current' : ''}`} style={at(n)}>
+              {n}
+            </span>
+          ))}
+        </span>
+        <input
+          className="soho-slider__input"
+          type="range"
+          min={min}
+          max={max}
+          step={1}
+          value={value}
+          onChange={(e) => onChange(Number(e.target.value))}
+        />
+      </span>
     </label>
   )
 }

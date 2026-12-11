@@ -167,6 +167,85 @@ h1.doc-heading {
 .sample .soho-slider {
   max-width: none;
 }
+
+/* The cell size as a ruler: a double-headed arrow along the cursor's travel, a mark every tenth of a step (longer at
+   the half, longest at each value) hanging from it, and the values numbered underneath. The scale is drawn behind
+   the range input, which keeps its paper tab and loses its highlighter. --end is the room each wedge takes; the
+   marks sit where the tab's centre lands, 6px (half the tab) in from either end of the input. */
+.ruler__body {
+  --end: 14px;
+  position: relative;
+  display: block;
+  padding: 0 var(--end) 14px;
+}
+.ruler .soho-slider__input {
+  position: relative;
+  display: block;
+}
+.ruler .soho-slider__input::-webkit-slider-runnable-track {
+  background: transparent;
+}
+.ruler .soho-slider__input::-moz-range-track,
+.ruler .soho-slider__input::-moz-range-progress {
+  background: transparent;
+}
+.ruler__scale {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.ruler__shaft {
+  position: absolute;
+  top: 20px;
+  left: 6px;
+  right: 6px;
+  height: 1px;
+  background: var(--ink-700);
+}
+.ruler__wedge {
+  position: absolute;
+  top: 16px;
+  width: 12px;
+  height: 9px;
+  fill: var(--ink-700);
+}
+.ruler__wedge--start {
+  left: 0;
+}
+.ruler__wedge--end {
+  right: 0;
+}
+.ruler__mark,
+.ruler__number {
+  position: absolute;
+  left: calc(var(--end) + 6px + (100% - 2 * var(--end) - 12px) * var(--at));
+  transform: translateX(-50%);
+}
+.ruler__mark {
+  top: 21px;
+  width: 1px;
+  height: 4px;
+  background: var(--ink-500);
+}
+.ruler__mark--half {
+  height: 7px;
+}
+.ruler__mark--whole {
+  height: 10px;
+  background: var(--ink-700);
+}
+.ruler__number {
+  top: 36px;
+  font-family: var(--font-serif);
+  font-size: 12px;
+  line-height: 14px;
+  color: var(--ink-500);
+  font-variant-numeric: tabular-nums;
+}
+.ruler__number.is-current {
+  color: var(--ink-900);
+  text-shadow: var(--print-bleed);
+}
 /* The two samples sit on top of each other. Changing style is the ChoiceGroup's motion: the print that leaves fades
    and lifts 8px away while the new one settles down into place, 260 ms, ease-out. */
 .sample__prints {
