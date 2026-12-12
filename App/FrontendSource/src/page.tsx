@@ -480,7 +480,6 @@ function AppSettings({ update }: { update: UpdateStatus }) {
   return (
     <section>
       <h1 className="doc-heading">Settings</h1>
-      <p className="lead">These are the app’s own settings, kept on this Mac. They apply at once.</p>
       <div className="checks">
         <label className="soho-check">
           <input
