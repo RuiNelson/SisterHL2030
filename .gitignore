@@ -35,3 +35,6 @@ distrib/*
 # Personal Apple signing data for Scripts/build_distribution_packages.sh.
 # The .example template is tracked; the real file never is.
 /Scripts/signing.local.sh
+# The PNG export of docs/social-preview.svg, which GitHub's social preview
+# takes by upload. The SVG is the source and is tracked.
+/docs/social-preview.png
