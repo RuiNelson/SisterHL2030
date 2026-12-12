@@ -182,7 +182,7 @@ default once the printer exists. A current binary names `print-style`, and
 keeps its style in PAPPL's state.
 
 The driver version is `project(sisterhl2030 VERSION …)` in `CMakeLists.txt`
-plus the git sha (`2.0.0+abc1234def56`). The `sister_version` target checks HEAD
+plus the git sha (`2.1.0+abc1234def56`). The `sister_version` target checks HEAD
 and clean/dirty state on each build, writing the header only if it changed.
 Bump the CMake version when shipping
 a user-visible driver change. `sister-printer-app --version` prints the full
