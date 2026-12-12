@@ -434,8 +434,8 @@ pkgbuild_signed \
   "$DISTRIB/component-app.pkg"
 
 # Wraps the components in a distribution package so Installer.app shows a
-# welcome pane first (connect the printer, uninstall Brother's drivers, the
-# two print styles), and installs the app only on macOS 12.3 or later. The
+# welcome pane first (uninstall Brother's drivers, connect the printer), and
+# installs the app only on macOS 12.3 or later. The
 # pane text is localized via .lproj folders, picked automatically to match
 # the user's language.
 echo "Building InstallSisterDrivers.pkg ($VERSION)…"
