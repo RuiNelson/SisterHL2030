@@ -1,6 +1,6 @@
-# The profiles of sdbundler, which makes the Sister HL2030 app, with Scripts/Distribute.py or with:
+# The profiles of sd-cli bundle, which makes the Sister HL2030 app, with Scripts/Distribute.py or with:
 #
-#     sdbundler -p Mac -o Distributables
+#     sd-cli bundle -p Mac -o Distributables
 #
 # The page must be compiled and packed into the cassette first, which Scripts/Distribute.py does.
 #

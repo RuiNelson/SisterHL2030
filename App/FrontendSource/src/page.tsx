@@ -12,6 +12,7 @@ import {
   type MainWindowView,
   type PrinterSettings,
   type Supply,
+  type UpdateStatus,
 } from './bridge/MainWindow'
 import { connected, useView } from './useView'
 
@@ -21,6 +22,7 @@ const initial: MainWindowView = {
   dithering: [],
   supplies: [],
   airPrint: { visibility: 'unknown' },
+  update: { asking: false, enabled: false, checking: false },
   failed: false,
 }
 
@@ -68,7 +70,7 @@ const toInkStep = (value: number) => Math.round(value / inkStep) * inkStep
 const inkLabel = (value: number) => `${value.toFixed(1)} %`
 
 /** The sections of the sidebar. */
-type Section = 'status' | 'style' | 'toner' | 'ink' | 'airprint'
+type Section = 'status' | 'style' | 'toner' | 'ink' | 'airprint' | 'app'
 
 /** Changes some of the settings being edited. */
 type Change = (part: Partial<PrinterSettings>) => void
@@ -154,11 +156,18 @@ export function Page() {
             AirPrint
           </Item>
         </div>
+        <div className="soho-sidebar__group">
+          <div className="soho-sidebar__heading">App</div>
+          <Item section="app" current={section} onSelect={setSection}>
+            Settings
+          </Item>
+        </div>
       </nav>
 
       <main className="soho-content">
         {section === 'status' && <Status view={view} busy={busy} />}
-        {section !== 'status' && !draft && <Unavailable driver={view.driver} busy={busy} />}
+        {section === 'app' && <AppSettings update={view.update} />}
+        {section !== 'status' && section !== 'app' && !draft && <Unavailable driver={view.driver} busy={busy} />}
         {section === 'style' && draft && <Style view={view} settings={draft} change={change} />}
         {section === 'toner' && draft && <Toner settings={draft} change={change} />}
         {section === 'ink' && draft && (
@@ -191,6 +200,36 @@ export function Page() {
           <CalibrationSummary settings={draft} saved={saved} dithering={view.dithering} />
         </Dialog>
       )}
+      {/* Asked once, the first time the app opens; the Settings page changes the answer. Escape is a no. */}
+      <Dialog
+        open={view.update.asking && failure === undefined}
+        title="Check for Updates?"
+        onCancel={() => connected && MainWindow.setUpdateChecks(false)}
+        actions={
+          <>
+            <button
+              type="button"
+              className="soho-btn"
+              onClick={() => connected && MainWindow.setUpdateChecks(false)}
+            >
+              Don’t Check
+            </button>
+            <button
+              type="button"
+              className="soho-btn soho-btn--primary"
+              onClick={() => connected && MainWindow.setUpdateChecks(true)}
+            >
+              Check Automatically
+            </button>
+          </>
+        }
+      >
+        <p>
+          Should Sister HL2030 check GitHub for new versions of the driver? It looks at most once a day, when the app
+          opens, and sends nothing about you or your printer.
+        </p>
+        <p className="dialog__note">You can change this later in Settings.</p>
+      </Dialog>
       <Dialog
         open={failure !== undefined}
         onCancel={() => connected && MainWindow.dismissMessage()}
@@ -336,7 +375,10 @@ function Status({ view, busy }: { view: MainWindowView; busy: boolean }) {
       <h1 className="doc-heading">Status</h1>
       <dl className="facts">
         <dt>Driver</dt>
-        <dd>{driver.installedVersion ?? 'Not installed'}</dd>
+        <dd>
+          {driver.installedVersion ?? 'Not installed'}
+          {view.update.available && <UpdateLink update={view.update} />}
+        </dd>
         <dt>Service</dt>
         <dd>{driver.daemonRunning ? 'Running' : 'Not running'}</dd>
         <dt>Printer</dt>
@@ -402,6 +444,69 @@ function SupplyCalendar({ supply }: { supply: Supply }) {
       <span className="soho-percent__label">{supply.name}</span>
       <span className="soho-percent__value">{supply.level} %</span>
     </div>
+  )
+}
+
+/** A new driver release, with a button that opens its page on GitHub. */
+function UpdateLink({ update }: { update: UpdateStatus }) {
+  if (!update.available) return null
+  return (
+    <span className="update">
+      <mark className="soho-hl">Version {update.available.version} is available.</mark>
+      <button type="button" className="soho-btn" onClick={() => connected && MainWindow.openRelease()}>
+        Download…
+      </button>
+    </span>
+  )
+}
+
+/** When the app last looked for a release, in a few words. */
+function lastChecked(update: UpdateStatus): string {
+  if (update.checking) return 'Checking…'
+  if (update.failure) return `${update.failure}.`
+  if (update.lastChecked === undefined) return 'Not checked yet.'
+  const when = new Date(update.lastChecked * 1000).toLocaleString(undefined, {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  })
+  return update.available ? `Last checked ${when}.` : `The driver is up to date. Last checked ${when}.`
+}
+
+/**
+ * The app's own settings, which apply at once and stay on this Mac, apart from the printer's: whether it looks for new
+ * driver releases on GitHub.
+ */
+function AppSettings({ update }: { update: UpdateStatus }) {
+  return (
+    <section>
+      <h1 className="doc-heading">Settings</h1>
+      <p className="lead">These are the app’s own settings, kept on this Mac. They apply at once.</p>
+      <div className="checks">
+        <label className="soho-check">
+          <input
+            type="checkbox"
+            checked={update.enabled}
+            onChange={(e) => connected && MainWindow.setUpdateChecks(e.target.checked)}
+          />
+          Check GitHub for new driver versions
+        </label>
+      </div>
+      <p className="app-settings__note">At most once a day, when the app opens.</p>
+      {update.enabled && (
+        <div className="app-settings__status">
+          <p className="airprint__status">{lastChecked(update)}</p>
+          <UpdateLink update={update} />
+          <button
+            type="button"
+            className="soho-btn"
+            disabled={update.checking}
+            onClick={() => connected && MainWindow.checkForUpdates()}
+          >
+            Check Now
+          </button>
+        </div>
+      )}
+    </section>
   )
 }
 

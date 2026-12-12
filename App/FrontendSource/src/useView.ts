@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 /** Whether the page runs in the app. In a browser, with `npm run dev`, there's no Swift. */
 export const connected = 'be' in globalThis
 
-/** A window object that sdgen generated, with a `view` that Swift tells the page. */
+/** A window object that sd-cli generate generated, with a `view` that Swift tells the page. */
 interface Viewed<View> {
   listen(name: 'view', callback: (value: View) => void): () => void
 }

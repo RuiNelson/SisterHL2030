@@ -12,7 +12,7 @@ let package = Package(
     // macOS 12.3, not 12.0: its WebKit is the first of macOS 12 with <dialog>, which the page uses.
     platforms: [.macOS("12.3")],
     dependencies: [
-        .package(url: "https://github.com/SwiftDuet/SwiftDuet.git", from: "0.4.0"),
+        .package(url: "https://github.com/SwiftDuet/SwiftDuet.git", from: "0.6.0"),
         // The driver's encoder, linked statically: the app dithers its samples with the code the driver prints with.
         // Its package is the folder src, so SwiftPM knows it as "src".
         .package(path: "../src"),
@@ -26,7 +26,7 @@ let package = Package(
                 .product(name: "Cassette", package: "SwiftDuet"),
             ]
         ),
-        // The application's identity, which sdbundler writes into AppIdentity.swift as Distribute.yaml's profile says.
+        // The application's identity, which sd-cli bundle writes into AppIdentity.swift as Distribute.yaml's profile says.
         .target(name: "SDBundlerMailbox"),
         .executableTarget(
             name: "SisterHL2030",

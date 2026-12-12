@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Runs sdgen with its watch option, which generates the TypeScript of the windows again whenever their Swift
+"""Runs sd-cli generate with its watch option, which generates the TypeScript of the windows again whenever their Swift
 declarations change.
 """
 
@@ -13,6 +13,6 @@ root = Path(__file__).resolve().parent.parent
 os.chdir(root)
 
 try:
-    sys.exit(subprocess.run(["sdgen", "Sources/SisterHL2030", "-e", "ts", "-r", ".", "-w"]).returncode)
+    sys.exit(subprocess.run(["sd-cli", "generate", "Sources/SisterHL2030", "-e", "ts", "-r", ".", "-w"]).returncode)
 except KeyboardInterrupt:
     pass

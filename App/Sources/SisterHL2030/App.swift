@@ -17,6 +17,8 @@ final class AppDelegate: DesktopDelegate {
 struct SisterHL2030 {
     @MainActor
     static func main() {
+        // The app's own preferences, such as whether it looks for driver updates, in its user defaults.
+        Desktop.shared.userSettings = UserSettings(appKit: AppKitUserSettingsConfiguration(), win32: nil, linux: nil)
         Desktop.shared.delegate = AppDelegate()
         Desktop.shared.run()
     }

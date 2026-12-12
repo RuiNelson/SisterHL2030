@@ -2,7 +2,7 @@
 """Compiles the frontend, from FrontendSource into Sources/Frontend, which Run.py and Distribute.py pack into the
 cassette.
 
-It generates the TypeScript of the windows with sdgen, scales the image the app dithers its samples from, writes a
+It generates the TypeScript of the windows with sd-cli generate, scales the image the app dithers its samples from, writes a
 stand-in AppIdentity.swift if there is none, installs the frontend's dependencies if they're missing, empties the
 destination, keeping its .gitignore, and builds the pages with Vite.
 """
@@ -30,7 +30,7 @@ def run(command, cwd="."):
         sys.exit(1)
 
 
-run(["sdgen", "Sources/SisterHL2030", "-e", "ts", "-r", "."])
+run(["sd-cli", "generate", "Sources/SisterHL2030", "-e", "ts", "-r", "."])
 
 # The dithering samples' image: the repository's test target at 800 x 560 pixels, which the app dithers as each style
 # would, with the driver's encoder linked in, one pixel per dot. The page shows them at 400 x 280, which a 2x screen
@@ -38,9 +38,9 @@ run(["sdgen", "Sources/SisterHL2030", "-e", "ts", "-r", "."])
 run(["sips", "-z", "560", "800", "../test_fixtures/test_target.png", "--out",
      "Sources/SisterHL2030/Resources/test_target.png"])
 
-# sdbundler writes the app's identity into SDBundlerMailbox each time it makes the app, and its version has the commit
+# sd-cli bundle writes the app's identity into SDBundlerMailbox each time it makes the app, and its version has the commit
 # in it, so the file changes with every commit and is not committed. The target can't compile empty, so a clone
-# gets a stand-in with the profile's identity and no version, which sdbundler replaces.
+# gets a stand-in with the profile's identity and no version, which sd-cli bundle replaces.
 identity = Path("Sources/SDBundlerMailbox/AppIdentity.swift")
 if not identity.exists():
     profile = Path("Distribute.yaml").read_text(encoding="utf-8")
@@ -51,9 +51,9 @@ if not identity.exists():
     identity.write_text(f"""// swiftformat:disable fileHeader
 
 // A stand-in that Scripts/BuildFrontend.py writes when the file is missing, so that SDBundlerMailbox compiles.
-// sdbundler replaces it with the real identity whenever it makes the app. It isn't committed.
+// sd-cli bundle replaces it with the real identity whenever it makes the app. It isn't committed.
 
-/// The application's identity, without a version until sdbundler writes one.
+/// The application's identity, without a version until sd-cli bundle writes one.
 public struct AppIdentity: Sendable {{
     /// The application's identifier, in reverse DNS.
     public static let appID = {key['AppID']}

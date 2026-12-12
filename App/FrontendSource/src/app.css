@@ -475,3 +475,32 @@ h1.doc-heading {
   gap: var(--space-3);
   margin-top: var(--space-4);
 }
+
+/* A new driver release: beside the version on Status, under the switch in Settings. */
+.update {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-left: var(--space-3);
+}
+
+/* The app's own settings. */
+.app-settings__note {
+  margin: var(--space-2) 0 0;
+  font-size: 14px;
+  font-style: italic;
+  color: var(--ink-500);
+}
+.app-settings__status {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+  max-width: 480px;
+  margin-top: var(--space-5);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--rule);
+}
+.app-settings__status .update {
+  margin-left: 0;
+}

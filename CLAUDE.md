@@ -554,10 +554,10 @@ Installer.app "upgrades" any other copy of the bundle it finds on the disk
 and leaves `/Applications` empty.
 
 `Scripts/build_distribution_packages.sh` builds the app universal with
-`sdbundler`, from a copy of `App/Distribute.yaml` whose `Version` is the
+`sd-cli bundle`, from a copy of `App/Distribute.yaml` whose `Version` is the
 driver's (`#GitTag` would read the previous release, since packages are
 built before the tag), and signs it with the binaries' identity. So the
-packaging script now also needs `sdgen`, `sdcassette`, `sdbundler` and
+packaging script now also needs `sd-cli` and
 `npm` on the `PATH`, and it rewrites
 `App/Sources/SDBundlerMailbox/AppIdentity.swift` with that version. That
 file is not committed, since its version carries the commit; when it is

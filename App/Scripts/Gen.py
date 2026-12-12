@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Runs sdgen once, which generates the TypeScript of the windows from their Swift declarations."""
+"""Runs sd-cli generate once, which generates the TypeScript of the windows from their Swift declarations."""
 
 import os
 import subprocess
@@ -10,4 +10,4 @@ from pathlib import Path
 root = Path(__file__).resolve().parent.parent
 os.chdir(root)
 
-sys.exit(subprocess.run(["sdgen", "Sources/SisterHL2030", "-e", "ts", "-r", "."]).returncode)
+sys.exit(subprocess.run(["sd-cli", "generate", "Sources/SisterHL2030", "-e", "ts", "-r", "."]).returncode)

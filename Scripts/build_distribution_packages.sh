@@ -36,7 +36,7 @@
 # administrator. The app needs macOS 12.3, whose WebKit is the first of
 # macOS 12 that its page runs in, so the distribution installs it only
 # there; the driver still runs from macOS 11.
-# Building the app needs SwiftDuet's tools (sdgen, sdcassette, sdbundler) and
+# Building the app needs SwiftDuet's tool (sd-cli) and
 # Node.js on the PATH: see App/README.md.
 #
 # Not a novice-facing script: run it by hand from a Terminal to produce
@@ -348,20 +348,20 @@ pkgbuild_signed \
   --scripts "$DISTRIB/scripts-install" \
   "$DISTRIB/component-install.pkg"
 
-# The app, built universal by sdbundler with the driver's version, then
+# The app, built universal by sd-cli bundle with the driver's version, then
 # signed like the binaries above. It runs as the user who opens it and talks
 # to the daemon over IPP on 127.0.0.1, so nothing in it needs root.
-for tool in sdgen sdcassette sdbundler npm; do
+for tool in sd-cli npm; do
   if ! command -v "$tool" >/dev/null 2>&1; then
     echo "$tool is not on the PATH. The Sister HL2030 app needs SwiftDuet's" >&2
-    echo "tools and Node.js to build: see App/README.md." >&2
+    echo "sd-cli and Node.js to build: see App/README.md." >&2
     exit 1
   fi
 done
 echo "Building the Sister HL2030 app ($VERSION)…"
 APP_SRC="$ROOT/App"
 python3 "$APP_SRC/Scripts/BuildFrontend.py"
-sdcassette pack "$APP_SRC/Sources/Frontend" \
+sd-cli cassette pack "$APP_SRC/Sources/Frontend" \
   --output "$APP_SRC/Sources/FrontendCassette/Main.cassette" \
   --c-source --name Main --force
 # The app's version is the driver's, not the last git tag that #GitTag would
@@ -373,10 +373,10 @@ sed "s/^  Version: .*/  Version: \"$VERSION\"/" "$APP_SRC/Distribute.yaml" > "$a
 # bundle once a target stops declaring resources, so a stale one in
 # .bundlerBuild once shipped inside the app, with the driver payload and the
 # root install script the app carried before it stopped installing.
-# sdbundler removes them itself from SwiftDuet 0.4.0; the release still
+# sd-cli bundle removes them itself, as sdbundler did from SwiftDuet 0.4.0; the release still
 # starts clean, and the check below still looks.
 rm -rf "$APP_SRC/.bundlerBuild"
-( cd "$APP_SRC" && sdbundler Package.swift .ReleaseDistribute.yaml -p Mac -o Distributables --force )
+( cd "$APP_SRC" && sd-cli bundle Package.swift .ReleaseDistribute.yaml -p Mac -o Distributables --force )
 rm -f "$app_profile"
 APP_ROOT="$DISTRIB/root-app"
 APP_PATH="$APP_ROOT/Applications/Sister HL2030.app"

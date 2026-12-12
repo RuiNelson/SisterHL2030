@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+import AppKit
 import Foundation
 import SwiftDuet
 
@@ -24,6 +25,8 @@ final class MainWindow: Window {
         let supplies: [Supply]
         /// Whether other devices can find the printer for AirPrint.
         let airPrint: AirPrintStatus
+        /// Whether the app looks for new driver releases on GitHub, and what it found.
+        let update: UpdateStatus
         /// What the app is doing, while it does it, such as "Saving the settings…".
         let activity: String?
         /// The outcome of the last action, or why the settings can't be read.
@@ -40,6 +43,7 @@ final class MainWindow: Window {
         dithering: Dithering.styles,
         supplies: [],
         airPrint: .unknown,
+        update: UpdateStatus(asking: false, enabled: false, checking: false, available: nil, lastChecked: nil, failure: nil),
         activity: "Looking for the driver…",
         message: nil,
         failed: false
@@ -59,6 +63,8 @@ final class MainWindow: Window {
     private var announcedName: String?
     /// Looks for that name on the network, from when the page first shows AirPrint.
     private let airPrintBrowser = AirPrintBrowser()
+    /// Looks for new driver releases on GitHub, if the user allows it.
+    private let updateChecker = UpdateChecker()
     /// Since when the name has been looked for: Bonjour takes a few seconds to see a new one.
     private var lookingSince = Date()
     /// How long a name may take to show up before the page says it isn't there, in seconds: a `TimeInterval`, not a
@@ -87,7 +93,12 @@ final class MainWindow: Window {
         airPrintBrowser.onChange = { [weak self] in
             self?.publish()
         }
+        updateChecker.onChange = { [weak self] in
+            self?.publish()
+        }
         refresh()
+        // At most once a day, and only once the user has said yes: until then the page asks.
+        updateChecker.checkIfDue()
     }
 
     /// Closes the window, which ends the app: the page's own close button, since the window has no title bar.
@@ -110,6 +121,29 @@ final class MainWindow: Window {
     @Invocable func refresh() {
         message = nil
         Task { await reload() }
+    }
+
+    /// Whether the app may look for new driver releases on GitHub, at most once a day when it opens: the answer to the
+    /// question the page asks the first time, and the Settings page's switch. Yes looks at once if it's due.
+    ///
+    /// - Parameter enabled: Whether it may.
+    @Invocable func setUpdateChecks(enabled: Bool) {
+        updateChecker.setEnabled(enabled)
+    }
+
+    /// Looks for a new driver release now, however long since the last look: the Settings page's Check Now.
+    @Invocable func checkForUpdates() {
+        updateChecker.check()
+    }
+
+    /// Opens the page of the new release found, in the browser, where its packages are.
+    @Invocable func openRelease() {
+        let page = updateChecker.status(installed: DriverState.installedVersion()).available?.url
+        // Only GitHub's own pages, whatever its answer said.
+        guard let url = page.flatMap(URL.init(string:)), url.scheme == "https", url.host == "github.com" else {
+            return
+        }
+        NSWorkspace.shared.open(url)
     }
 
     /// Starts looking for the printer on the network, as AirPrint devices do, for the page's AirPrint section. macOS
@@ -248,6 +282,7 @@ final class MainWindow: Window {
             dithering: Dithering.styles,
             supplies: supplies,
             airPrint: airPrintStatus,
+            update: updateChecker.status(installed: DriverState.installedVersion()),
             activity: activity,
             message: message?.text,
             failed: message?.failed ?? false

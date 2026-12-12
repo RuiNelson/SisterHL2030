@@ -14,7 +14,7 @@ os.chdir(root)
 
 commands = [
     [sys.executable, "Scripts/BuildFrontend.py"],
-    ["sdcassette", "pack", "Sources/Frontend", "--output", "Sources/FrontendCassette/Main.cassette", "--c-source", "--name", "Main"],
+    ["sd-cli", "cassette", "pack", "Sources/Frontend", "--output", "Sources/FrontendCassette/Main.cassette", "--c-source", "--name", "Main"],
     ["swift", "run", "SisterHL2030"],
 ]
 for command in commands:
