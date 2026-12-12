@@ -808,8 +808,8 @@ void floyd_steinberg(uint8_t* toner, unsigned width, unsigned height,
 
 namespace {
 
-// Seed positions are kept in sixteenths of a pixel, relative to the corner of
-// their bucket, so each fits a byte for buckets of up to 16 pixels.
+// Seed positions are kept in sixteenths of a pixel, a seed's height in its
+// bucket row in a byte, which holds rows of up to 16 pixels.
 constexpr unsigned kSeedSubpixel = 16;
 constexpr unsigned kSunflowerSpacingMin = 2;
 constexpr unsigned kSunflowerSpacingMax = 256 / kSeedSubpixel;
@@ -817,8 +817,8 @@ constexpr unsigned kSunflowerSpacingMax = 256 / kSeedSubpixel;
 // The turn from one seed of a sunflower head to the next, pi * (3 - sqrt(5)).
 constexpr double kGoldenAngle = 2.39996322972865332;
 
-// One 32-bit value in a byte buffer from make_page_buffer: the bucket index
-// below is page-sized, and only a page buffer gives its memory back.
+// One 32-bit value in a byte buffer from make_page_buffer: the seeds below
+// are page-sized, and only a page buffer gives its memory back.
 uint32_t load_u32(const std::vector<uint8_t>& buf, size_t i) {
   uint32_t v;
   std::memcpy(&v, buf.data() + i * 4, 4);
@@ -829,26 +829,99 @@ void store_u32(std::vector<uint8_t>& buf, size_t i, uint32_t v) {
   std::memcpy(buf.data() + i * 4, &v, 4);
 }
 
-// Calls visit(x, y, d2) for every pixel of a width x height page, with d2 the
-// squared distance from the pixel's centre to the nearest seed of a Vogel
-// spiral centred on the page with `spacing` pixels between neighbours, in
-// 1/256ths of a square pixel.
+// a / kSeedSubpixel rounded down, and up, for a of either sign.
+constexpr int floor_subpixel(int a) {
+  constexpr int s = static_cast<int>(kSeedSubpixel);
+  return a >= 0 ? a / s : -((s - 1 - a) / s);
+}
+
+constexpr int ceil_subpixel(int a) {
+  return floor_subpixel(a + static_cast<int>(kSeedSubpixel) - 1);
+}
+
+// How far a seed stamps its distance, in sixteenths of a spacing: 3/4 of one,
+// past the furthest any pixel has been from its nearest seed (0.71).
+constexpr unsigned kSeedStamp = kSeedSubpixel * 3 / 4;
+// Stamped distances are kept in 16 bits, with room for "none" above them.
+static_assert(kSeedStamp * kSunflowerSpacingMax * kSeedStamp *
+                      kSunflowerSpacingMax + 1 < 0xFFFF,
+              "a stamped distance must fit 16 bits");
+
+// Eight 16-bit lanes, which GCC and Clang keep in one vector register.
+typedef uint16_t Lanes __attribute__((vector_size(16)));
+constexpr int kLanes = 8;
+
+Lanes splat(uint16_t v) { return Lanes{v, v, v, v, v, v, v, v}; }
+
+// Whether any of the n distances from `d` is above `limit`.
+bool any_above(const uint16_t* d, unsigned n, uint16_t limit) {
+  const Lanes top = splat(limit);
+  Lanes above = {};
+  unsigned i = 0;
+  for (; i + kLanes <= n; i += kLanes) {
+    Lanes v;
+    std::memcpy(&v, d + i, sizeof v);
+    above |= __builtin_convertvector(v > top, Lanes);
+  }
+  bool any = false;
+  for (int k = 0; k < kLanes; ++k) any |= above[k] != 0;
+  for (; i < n; ++i) any |= d[i] > limit;
+  return any;
+}
+
+// Calls visit(x, y, d2) for each pixel of a width x height page that span()
+// asks for, with d2 the squared distance from the pixel's centre to the
+// nearest seed of a Vogel spiral centred on the page with `spacing` pixels
+// between neighbours, in 1/256ths of a square pixel. span(y0, y1, &x0, &x1)
+// is asked about each band of page rows y0..y1-1 in turn, before any visit,
+// with x0..x1 set to the whole width, and may narrow it to the columns that
+// need a distance; a band left with x0 >= x1 needs none.
 //
-// The seeds are sorted into square buckets `spacing` pixels on a side, over
-// the page and one bucket beyond each edge, so the nearest seed to any pixel
-// is in its own bucket or one of the eight around it: no point is further
-// than about 0.6 spacing from a seed. Two passes over the spiral, one to
-// count each bucket's seeds and one to place them, so nothing but the index
-// and the seeds themselves is ever held: two bytes a seed and four a bucket,
-// about a sixth of a byte per pixel at the calibrated spacing.
-template <typename Visit>
+// The seeds are sorted into rows of square buckets `spacing` pixels on a
+// side, over the page and one bucket beyond each edge. No point is further
+// than about 0.71 spacing from a seed, so a pixel's nearest seed is in its
+// own bucket or one of the eight around it. Rather than measure all of
+// those, about ten, from each pixel, each seed stamps its distance once on
+// the pixels within kSeedStamp of it, bucket row by bucket row down the
+// page, which is about three distances a pixel. A pixel that no seed reached
+// (none has yet) is measured against the nine buckets around it instead, so
+// the distance is the nearest seed's either way.
+//
+// Two passes over the spiral, one to count each bucket row's seeds and one
+// to place them, so nothing but the seeds themselves is ever held, five
+// bytes a seed, a sixth of a byte per pixel at the calibrated spacing, and a
+// few bucket rows of distances. Only the rows next to a band that wants a
+// distance keep their seeds, and a page that wants none is not seeded.
+template <typename Span, typename Visit>
 void for_each_seed_distance(unsigned width, unsigned height, unsigned spacing,
-                            Visit&& visit) {
+                            Span&& span, Visit&& visit) {
   const unsigned b = spacing;
   const unsigned q = kSeedSubpixel * b;  // a bucket's side, in 1/16 pixel
   const unsigned cols = (width + 2 * b + b - 1) / b;
   const unsigned rows = (height + 2 * b + b - 1) / b;
-  const size_t buckets = static_cast<size_t>(cols) * rows;
+
+  // The page columns each bucket row wants, x0 and x1, and whether the
+  // seeds of each reach a row that wants any; none of the two rows beyond
+  // the page want one.
+  std::vector<unsigned> want(2 * static_cast<size_t>(rows), 0);
+  auto wants = [&](unsigned r) { return want[2 * r] < want[2 * r + 1]; };
+  bool any = false;
+  for (unsigned r = 1; r + 1 < rows; ++r) {
+    const unsigned y0 = (r - 1) * b;  // the page rows in this bucket row
+    unsigned x0 = 0;
+    unsigned x1 = width;
+    span(y0, std::min(height, y0 + b), &x0, &x1);
+    if (x0 < x1) {
+      want[2 * r] = x0;
+      want[2 * r + 1] = x1;
+      any = true;
+    }
+  }
+  if (!any) return;
+  std::vector<uint8_t> needed(rows, 0);
+  for (unsigned r = 0; r < rows; ++r) {
+    needed[r] = (r > 0 && wants(r - 1)) || wants(r) || (r + 1 < rows && wants(r + 1));
+  }
 
   // Every seed gets the area of a hexagonal cell at this spacing,
   // sqrt(3)/2 * spacing^2, and Vogel's model gives each pi * c^2.
@@ -858,101 +931,248 @@ void for_each_seed_distance(unsigned width, unsigned height, unsigned spacing,
   const double reach = std::hypot(cx, cy);  // to the grid's furthest corner
   const size_t seeds = static_cast<size_t>(std::ceil(reach * reach / (c * c)));
 
-  // Seed n's bucket and its place in it, or false if it is off the grid.
-  auto locate = [&](size_t n, size_t* bucket, uint8_t* rx, uint8_t* ry) {
+  // Seed n's place, in 1/16 pixel from the grid's corner, from cos and sin.
+  auto exact = [&](size_t n, double* x, double* y) {
     const double r = c * std::sqrt(static_cast<double>(n) + 0.5);
     const double angle = static_cast<double>(n) * kGoldenAngle;
-    const double sx = (cx + r * std::cos(angle)) * kSeedSubpixel;
-    const double sy = (cy + r * std::sin(angle)) * kSeedSubpixel;
-    if (sx < 0.0 || sy < 0.0) return false;
-    const auto qx = static_cast<size_t>(sx);
-    const auto qy = static_cast<size_t>(sy);
-    const size_t col = qx / q;
-    const size_t row = qy / q;
-    if (col >= cols || row >= rows) return false;
-    *bucket = row * cols + col;
-    *rx = static_cast<uint8_t>(qx - col * q);
-    *ry = static_cast<uint8_t>(qy - row * q);
-    return true;
+    *x = (cx + r * std::cos(angle)) * kSeedSubpixel;
+    *y = (cy + r * std::sin(angle)) * kSeedSubpixel;
   };
 
-  // Count, then turn the counts into each bucket's end, then place every seed
-  // just below its bucket's end, which leaves each end at its bucket's start.
-  std::vector<uint8_t> index = make_page_buffer((buckets + 1) * 4);
-  size_t bucket = 0;
-  uint8_t rx = 0;
-  uint8_t ry = 0;
-  for (size_t n = 0; n < seeds; ++n) {
-    if (locate(n, &bucket, &rx, &ry)) {
-      store_u32(index, bucket, load_u32(index, bucket) + 1);
+  // The same places walked, at a fraction of the cost: the turn from seed to
+  // seed is applied as a rotation, set right from cos and sin every 256
+  // seeds. A walked place is never `slack` from the exact one, so when it is
+  // further than that from a whole sixteenth of a pixel it rounds down to
+  // the same sixteenth, and decides the bucket and the grid's edge alike;
+  // the rest, one in a hundred or so, are placed exactly. The angle exact()
+  // takes is n * turn rounded to a double, off by up to n * turn * 2^-53, as
+  // is each anchor's, and 256 rotations add less than 2^-42 more; `slack` is
+  // four times that at the grid's furthest corner, and 1/256 for the
+  // arithmetic around it.
+  const double slack =
+      4.0 * kSeedSubpixel * reach *
+          (static_cast<double>(seeds) * kGoldenAngle * 0x1p-52 + 0x1p-40) +
+      0x1p-8;
+  const double turn_cos = std::cos(kGoldenAngle);
+  const double turn_sin = std::sin(kGoldenAngle);
+  auto doubtful = [&](double v) {
+    const double frac = v - std::floor(v);
+    return frac < slack || frac > 1.0 - slack;
+  };
+  const size_t grid_w = static_cast<size_t>(cols) * q;
+  const size_t grid_h = static_cast<size_t>(rows) * q;
+  // Calls each(keep, row, x, y) for every seed, with its bucket row, its x
+  // from the grid's corner and its y from its row's top, in 1/16 pixel, and
+  // keep 1 if it is on the grid in a row whose seeds are needed, else 0. The
+  // spiral visits the rows in no order a branch could predict, so a seed
+  // to drop is passed on as well, for each() to drop without one.
+  auto walk = [&](auto&& each) {
+    double co = 1.0;
+    double si = 0.0;
+    for (size_t n = 0; n < seeds; ++n) {
+      if (n % 256 == 0) {
+        const double angle = static_cast<double>(n) * kGoldenAngle;
+        co = std::cos(angle);
+        si = std::sin(angle);
+      } else {
+        const double turned = co * turn_cos - si * turn_sin;
+        si = si * turn_cos + co * turn_sin;
+        co = turned;
+      }
+      const double r = c * std::sqrt(static_cast<double>(n) + 0.5);
+      double x = (cx + r * co) * kSeedSubpixel;
+      double y = (cy + r * si) * kSeedSubpixel;
+      if (doubtful(x) || doubtful(y)) exact(n, &x, &y);
+      const auto qx = static_cast<size_t>(std::max(x, 0.0));
+      const auto qy = static_cast<size_t>(std::max(y, 0.0));
+      const size_t row = std::min<size_t>(qy / q, rows - 1);
+      const bool on = (x >= 0.0) & (y >= 0.0) & (qx < grid_w) & (qy < grid_h);
+      each(static_cast<uint32_t>(on & (needed[row] != 0)), row,
+           static_cast<uint32_t>(qx), static_cast<uint8_t>(qy - row * q));
     }
-  }
+  };
+
+  // Count, then turn the counts into each row's end, then place every seed
+  // just below its row's end, which leaves each end at its row's start. A
+  // seed to drop is placed in the spare slot after the last.
+  std::vector<uint32_t> index(static_cast<size_t>(rows) + 1, 0);
+  walk([&](uint32_t keep, size_t row, uint32_t, uint8_t) { index[row] += keep; });
   uint32_t total = 0;
-  for (size_t i = 0; i < buckets; ++i) {
-    total += load_u32(index, i);
-    store_u32(index, i, total);
+  for (size_t i = 0; i < rows; ++i) {
+    total += index[i];
+    index[i] = total;
   }
-  store_u32(index, buckets, total);
-  std::vector<uint8_t> placed = make_page_buffer(static_cast<size_t>(total) * 2);
-  for (size_t n = 0; n < seeds; ++n) {
-    if (locate(n, &bucket, &rx, &ry)) {
-      const uint32_t at = load_u32(index, bucket) - 1;
-      store_u32(index, bucket, at);
-      placed[static_cast<size_t>(at) * 2] = rx;
-      placed[static_cast<size_t>(at) * 2 + 1] = ry;
+  index[rows] = total;
+  std::vector<uint8_t> seed_x = make_page_buffer((static_cast<size_t>(total) + 1) * 4);
+  std::vector<uint8_t> seed_y = make_page_buffer(static_cast<size_t>(total) + 1);
+  walk([&](uint32_t keep, size_t row, uint32_t gx, uint8_t ry) {
+    const uint32_t at = index[row] - keep;
+    index[row] = at;
+    const uint32_t slot = keep ? at : total;
+    store_u32(seed_x, slot, gx);
+    seed_y[slot] = ry;
+  });
+
+  // Pixel centres in the seeds' units, from the grid's corner.
+  const int bi = static_cast<int>(b);
+  const int sub = static_cast<int>(kSeedSubpixel);
+  auto centre = [&](int p) { return (p + bi) * sub + sub / 2; };
+
+  // The nearest seed in the nine buckets around a pixel of bucket row `r0`.
+  auto nearest = [&](unsigned x, unsigned y, unsigned r0) {
+    const int px = centre(static_cast<int>(x));
+    const int py = centre(static_cast<int>(y));
+    const unsigned col = (x + b) / b;
+    uint32_t best = UINT32_MAX;
+    for (unsigned r = r0 - 1; r <= r0 + 1; ++r) {
+      for (uint32_t i = index[r]; i < index[r + 1]; ++i) {
+        const uint32_t sx = load_u32(seed_x, i);
+        if (sx / q + 1 < col || sx / q > col + 1) continue;
+        const int dx = static_cast<int>(sx) - px;
+        const int dy = static_cast<int>(r * q + seed_y[i]) - py;
+        best = std::min(best, static_cast<uint32_t>(dx * dx + dy * dy));
+      }
+    }
+    return best;
+  };
+
+  // A seed's stamp is the square of `box` pixels on a side from the first
+  // whose centre is within `stamp` of it along each axis: it holds every
+  // pixel within `stamp` of the seed and reaches no further than the bucket
+  // rows next to its own. Along either axis, the squared distances from the
+  // seed to the centres it covers depend only on where in its pixel the seed
+  // sits, so they are tabulated for each of the sixteen places, and any sum
+  // beyond stamp^2 is stamped as `beyond`, which keeps every distance in 16
+  // bits: only whether a pixel has a seed within `stamp` is ever asked of it.
+  const int stamp = static_cast<int>(kSeedStamp * b);
+  const uint32_t stamp2 = static_cast<uint32_t>(stamp * stamp);
+  const auto beyond = static_cast<uint16_t>(stamp2 + 1);
+  const int box = 2 * stamp / sub + 1;
+  const int lanes = (box + kLanes - 1) / kLanes * kLanes;  // a stamp row, written
+  std::vector<uint16_t> squares(static_cast<size_t>(sub) * lanes);
+  for (int at = 0; at < sub; ++at) {
+    for (int k = 0; k < lanes; ++k) {
+      const int d = at - stamp + k * sub;
+      squares[static_cast<size_t>(at * lanes + k)] = static_cast<uint16_t>(
+          std::min(static_cast<uint32_t>(d * d), static_cast<uint32_t>(beyond)));
     }
   }
 
-  // Bucket by bucket: gather the seeds of it and its eight neighbours, from
-  // its own corner, then find the nearest for each of its pixels.
-  constexpr size_t kMaxNear = 64;
-  int16_t near_x[kMaxNear];
-  int16_t near_y[kMaxNear];
-  const int side = static_cast<int>(q);
-  for (unsigned row = 1; row + 1 < rows; ++row) {
-    const unsigned y0 = (row - 1) * b;  // the page rows in this bucket row
-    if (y0 >= height) break;
+  // The distances of the bucket rows being stamped, in a ring of at least
+  // three bucket rows of the grid, a bucket wider than the grid either side
+  // and a stamp row's spare lanes to the right: the seeds of bucket row r
+  // reach rows r-1 to r+1 only, so row r-1 is done once row r's seeds are in,
+  // and its place in the ring is free for row r+2.
+  unsigned ring = 1;
+  while (ring < 3 * b) ring *= 2;
+  const size_t stride = (static_cast<size_t>(cols) + 2) * b + kLanes;
+  std::vector<uint16_t> dist(ring * stride);
+  // Grid row gy, from grid column 0.
+  auto line = [&](int gy) {
+    return dist.data() + (static_cast<unsigned>(gy) & (ring - 1)) * stride + b;
+  };
+
+  // A bucket row's distances start out as none, 0xFFFF, beyond any stamp.
+  auto open = [&](unsigned r) {
+    if (!wants(r)) return;
+    const unsigned y0 = (r - 1) * b;
     const unsigned y1 = std::min(height, y0 + b);
-    for (unsigned col = 1; col + 1 < cols; ++col) {
-      const unsigned x0 = (col - 1) * b;
-      if (x0 >= width) break;
-      const unsigned x1 = std::min(width, x0 + b);
-      size_t found = 0;
-      for (int dr = -1; dr <= 1; ++dr) {
-        const size_t first = static_cast<size_t>(row + dr) * cols + col - 1;
-        const uint32_t start = load_u32(index, first);
-        uint32_t ends[3] = {load_u32(index, first + 1), load_u32(index, first + 2),
-                            load_u32(index, first + 3)};
-        uint32_t at = start;
-        for (int dc = -1; dc <= 1; ++dc) {
-          for (; at < ends[dc + 1] && found < kMaxNear; ++at) {
-            near_x[found] = static_cast<int16_t>(
-                placed[static_cast<size_t>(at) * 2] + dc * side);
-            near_y[found] = static_cast<int16_t>(
-                placed[static_cast<size_t>(at) * 2 + 1] + dr * side);
-            ++found;
-          }
-          at = ends[dc + 1];
+    for (unsigned y = y0; y < y1; ++y) {
+      uint16_t* l = line(static_cast<int>(y + b)) + b;
+      std::memset(l + want[2 * r], 0xFF, (want[2 * r + 1] - want[2 * r]) * sizeof *l);
+    }
+  };
+
+  open(0);
+  open(1);
+  for (unsigned r = 0; r < rows; ++r) {
+    if (r + 1 < rows) open(r + 1);
+    // The page columns any of the rows this one's seeds reach wants.
+    int lo = static_cast<int>(width);
+    int hi = 0;
+    for (unsigned n = r == 0 ? r : r - 1; n <= r + 1 && n < rows; ++n) {
+      if (wants(n)) {
+        lo = std::min(lo, static_cast<int>(want[2 * n]));
+        hi = std::max(hi, static_cast<int>(want[2 * n + 1]));
+      }
+    }
+    for (uint32_t i = index[r]; lo < hi && i < index[r + 1]; ++i) {
+      const int sx = static_cast<int>(load_u32(seed_x, i));
+      const int sy = static_cast<int>(r * q + seed_y[i]);
+      const int gx = ceil_subpixel(sx - stamp - sub / 2);  // its grid columns
+      if (gx - bi + box <= lo || gx - bi >= hi) continue;
+      const int gy = ceil_subpixel(sy - stamp - sub / 2);  // and rows
+      const int first = std::max(gy, 0);
+      const int last = std::min(gy + box, static_cast<int>(rows * b));
+      const uint16_t* across = squares.data() + (gx * sub + sub / 2 - sx + stamp) * lanes;
+      const uint16_t* down = squares.data() + (gy * sub + sub / 2 - sy + stamp) * lanes;
+      for (int g = first; g < last; ++g) {
+        const uint16_t dy2 = down[g - gy];
+        const Lanes add = splat(dy2);
+        const Lanes limit = splat(static_cast<uint16_t>(beyond - dy2));
+        const Lanes far = splat(beyond);
+        uint16_t* l = line(g) + gx;
+        for (int k = 0; k < lanes; k += kLanes) {
+          Lanes dx2;
+          Lanes d;
+          std::memcpy(&dx2, across + k, sizeof dx2);
+          std::memcpy(&d, l + k, sizeof d);
+          const Lanes stamped = dx2 < limit ? dx2 + add : far;
+          d = stamped < d ? stamped : d;
+          std::memcpy(l + k, &d, sizeof d);
         }
       }
+    }
+    // No seed still to come reaches bucket row r-1: hand out its distances.
+    const unsigned done = r - 1;
+    if (r >= 2 && wants(done)) {
+      const unsigned x0 = want[2 * done];
+      const unsigned x1 = want[2 * done + 1];
+      const unsigned y0 = (done - 1) * b;
+      const unsigned y1 = std::min(height, y0 + b);
       for (unsigned y = y0; y < y1; ++y) {
-        const int py = static_cast<int>((y - y0) * kSeedSubpixel + kSeedSubpixel / 2);
+        const uint16_t* l = line(static_cast<int>(y + b)) + b;
+        // A row with a pixel no stamp reached is the rare one: the others go
+        // without the branch to nearest(), which would cost them half again.
+        if (!any_above(l + x0, x1 - x0, static_cast<uint16_t>(stamp2))) {
+          for (unsigned x = x0; x < x1; ++x) visit(x, y, l[x]);
+          continue;
+        }
         for (unsigned x = x0; x < x1; ++x) {
-          const int px =
-              static_cast<int>((x - x0) * kSeedSubpixel + kSeedSubpixel / 2);
-          uint32_t best = UINT32_MAX;
-          for (size_t i = 0; i < found; ++i) {
-            const int dx = near_x[i] - px;
-            const int dy = near_y[i] - py;
-            best = std::min(best, static_cast<uint32_t>(dx * dx + dy * dy));
-          }
-          visit(x, y, best);
+          const uint32_t d = l[x];
+          visit(x, y, d <= stamp2 ? d : nearest(x, y, done));
         }
       }
     }
   }
-  release_page_buffer(placed);
-  release_page_buffer(index);
+  release_page_buffer(seed_y);
+  release_page_buffer(seed_x);
+}
+
+// Whether `v` is a grey, neither paper (0) nor solid (255): the two levels
+// whose eight bits are all alike.
+bool grey(uint8_t v) { return static_cast<uint8_t>(v + 1) > 1; }
+
+// Whether any of the eight levels from `p` is a grey: each bit against the
+// one above it, within each byte.
+bool any_grey(const uint8_t* p) {
+  uint64_t w;
+  std::memcpy(&w, p, sizeof w);
+  return ((w ^ (w >> 1)) & 0x7F7F7F7F7F7F7F7Full) != 0;
+}
+
+// The first grey of line[x, end), or `end` if there is none.
+unsigned first_grey(const uint8_t* line, unsigned x, unsigned end) {
+  while (x + 8 <= end && !any_grey(line + x)) x += 8;
+  while (x < end && !grey(line[x])) ++x;
+  return x;
+}
+
+// Just past the last grey of line[begin, end), or `begin` if there is none.
+unsigned past_last_grey(const uint8_t* line, unsigned begin, unsigned end) {
+  while (end >= begin + 8 && !any_grey(line + end - 8)) end -= 8;
+  while (end > begin && !grey(line[end - 1])) --end;
+  return end;
 }
 
 // The threshold for each squared seed distance at `spacing`: the share of a
@@ -974,6 +1194,7 @@ const std::vector<uint8_t>& sunflower_thresholds(unsigned spacing) {
   const double inner = 4.0 * spacing;
   uint64_t total = 0;
   for_each_seed_distance(side, side, spacing,
+                         [](unsigned, unsigned, unsigned*, unsigned*) {},
                          [&](unsigned x, unsigned y, uint32_t d2) {
                            const double dx = x + 0.5 - middle;
                            const double dy = y + 0.5 - middle;
@@ -998,10 +1219,29 @@ void sunflower(uint8_t* toner, unsigned width, unsigned height,
     return;
   }
   spacing = std::clamp(spacing, kSunflowerSpacingMin, kSunflowerSpacingMax);
-  const std::vector<uint8_t>& threshold = sunflower_thresholds(spacing);
-  const size_t last = threshold.size() - 1;
-  for_each_seed_distance(width, height, spacing,
-                         [&](unsigned x, unsigned y, uint32_t d2) {
+  const std::vector<uint8_t>& thresholds = sunflower_thresholds(spacing);
+  const uint8_t* const threshold = thresholds.data();
+  const size_t last = thresholds.size() - 1;
+  // Paper stays paper and solid stays solid at any distance (no threshold is
+  // below 0 or above 254), so only the columns from a band's first grey to
+  // its last need one: a page of text is mostly bands of bare paper.
+  auto greys = [&](unsigned y0, unsigned y1, unsigned* x0, unsigned* x1) {
+    unsigned lo = width;
+    unsigned hi = 0;
+    for (unsigned y = y0; y < y1; ++y) {
+      const uint8_t* line = toner + static_cast<size_t>(y) * width;
+      lo = first_grey(line, 0, lo);
+      if (lo == width) continue;  // no grey in this row or any above it
+      hi = past_last_grey(line, std::max(hi, lo), width);
+    }
+    *x0 = lo;
+    *x1 = hi;
+  };
+  // By value: every pixel written through `toner` could otherwise be the
+  // table's pointer, which would then be read again for the next one.
+  for_each_seed_distance(width, height, spacing, greys,
+                         [toner, width, threshold, last](unsigned x, unsigned y,
+                                                         uint32_t d2) {
                            uint8_t& v = toner[static_cast<size_t>(y) * width + x];
                            v = v > threshold[std::min<size_t>(d2, last)] ? 255 : 0;
                          });
